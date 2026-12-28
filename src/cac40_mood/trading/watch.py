@@ -1,7 +1,7 @@
 """Watch the official feed for new announcements and keep a journal of SIMULATED trades.
 
     uv run python -m cac40_mood.trading.watch poll --no-score      # one look, no LLM cost
-    uv run python -m cac40_mood.trading.watch loop --every 60      # keep looking (Ctrl-C stops)
+    uv run python -m cac40_mood.trading.watch loop                 # keep looking (Ctrl-C stops)
     uv run python -m cac40_mood.trading.watch settle               # price the simulated trades
 
 No order is ever sent: this module has no connection to a broker.
@@ -12,8 +12,11 @@ What it measures, per new announcement:
 3. result: from that first price to the close of the same session, minus costs.
 
 Settling happens afterwards from one-minute prices, so Yahoo's quote delay does not matter: we
-look up the price that was really traded after our decision. Yahoo keeps one-minute prices for
-only a few days, so `settle` has to run at least once a week.
+look up the price that was really traded after our decision. Yahoo hands out about a week of
+one-minute prices at a time, so `settle` has to run at least once a week.
+
+Only filings that turn up WHILE we watch count. Whatever is already there when a watch starts,
+or starts again after a break, is written down but gets no lag and is not traded.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from pathlib import Path
 
 import anthropic
 import pandas as pd
+import requests
 import yfinance as yf
 
 from cac40_mood.config import DATA_DIR, PARIS_TZ, load_settings
@@ -44,52 +48,47 @@ from cac40_mood.data.universe import all_isins, load_universe
 from cac40_mood.scoring import revenue
 from cac40_mood.scoring.run import LLM_CACHE_DIR, SPEND_LOG_PATH, bulk_config
 from cac40_mood.scoring.scorer import score_document
-from cac40_mood.scoring.spend import SpendLog
+from cac40_mood.scoring.spend import SpendCapExceededError, SpendLog
 from cac40_mood.trading.backtest import COST_PER_SIDE, SIGNAL_THRESHOLD, round_trip_cost
 
 PAPER_DIR: Path = DATA_DIR / "paper"
-JOURNAL_PATH: Path = PAPER_DIR / "journal.jsonl"
-TRADES_PATH: Path = PAPER_DIR / "trades.csv"
 
-LOOK_BACK_DAYS: int = 3  # covers a weekend
-MAX_ROWS: int = 100  # the API's page limit; about four normal days for our firms
+# The feed can stand still for days (docs/DATA_SOURCES.md section 12). Looking back too little
+# would lose exactly the filings with the longest delay.
+LOOK_BACK_DAYS: int = 14
+
+# The feed is filled in batches about once an hour, so looking more often gains nothing.
+SECONDS_BETWEEN_LOOKS: int = 300
+# After a longer pause than this we were not watching any more (laptop closed, server down).
+MAX_PAUSE: timedelta = timedelta(minutes=15)
 
 # A session counts as over once we hold a bar this late (continuous trading ends at 17:30).
 LAST_BARS_START: dt_time = dt_time(17, 25)
 
-# These firms file in English only. For all others an English filing is a copy of a French one:
-# it is timed but not scored, as in the research.
-ENGLISH_FILERS: frozenset[str] = frozenset({"STMPA", "ERF", "ENX"})
+# Eurofins and Euronext file in English only. For the others an English filing is nearly always a
+# copy of a French one, so it is timed but not scored. This misses the few announcements that
+# they publish in English alone.
+ENGLISH_FILERS: frozenset[str] = frozenset({"ERF", "ENX"})
 
 Scorer = Callable[[dict], dict]
 
 
-def recent_filings(session: PoliteSession, isins: list[str], now: datetime) -> list[dict[str, str]]:
-    """The newest filings of our firms, newest first, as common filing records."""
-    any_isin = " or ".join(f"{amf_api.ISIN_FIELD}='{isin}'" for isin in isins)
-    since = (now - timedelta(days=LOOK_BACK_DAYS)).date().isoformat()
-    response = session.get(
-        f"{amf_api.API_DATASET_URL}/records",
-        params={
-            "where": f"({any_isin}) and {amf_api.DATE_FIELD}>=date'{since}'",
-            "order_by": f"{amf_api.DATE_FIELD} desc",
-            "limit": str(MAX_ROWS),
-        },
-    )
-    response.raise_for_status()
-    return [amf_api.normalise_api_row(row) for row in response.json()["results"]]
-
-
-def read_journal(path: Path = JOURNAL_PATH) -> list[dict]:
+def read_journal(path: Path) -> list[dict]:
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def append_journal(entry: dict, path: Path = JOURNAL_PATH) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+def append_journal(entry: dict, path: Path) -> None:
     with path.open("a") as handle:
         handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def was_watching(last_look_path: Path, now: datetime) -> bool:
+    """True if the previous look at the feed was recent enough to call this one watch."""
+    if not last_look_path.exists():
+        return False
+    return now - datetime.fromisoformat(last_look_path.read_text()) <= MAX_PAUSE
 
 
 def new_entries(
@@ -97,12 +96,12 @@ def new_entries(
     known_ids: set[str],
     isin_to_firm: dict[str, str],
     seen_at: datetime,
-    first_look: bool,
+    already_there: bool,
 ) -> list[dict]:
     """Journal entries for filings we have not seen before.
 
-    On the very first look every filing is "new" to us although it may be days old. Those get
-    `first_look=True` and no lag, and are never traded.
+    `already_there` is True for the first look of a watch. Those filings may have been in the
+    feed for hours or days, so their lag is unknown.
     """
     if not records:
         return []
@@ -122,8 +121,8 @@ def new_entries(
                 "is_admin": classify_type_code(record["type_code"]) in ADMIN_CLASSES,
                 "published_utc": published_at.isoformat(),
                 "first_seen_utc": seen_at.isoformat(),
-                "first_look": first_look,
-                "lag_minutes": None if first_look else round(lag, 1),
+                "already_there": already_there,
+                "lag_minutes": None if already_there else round(lag, 1),
             }
         )
     return entries
@@ -131,7 +130,7 @@ def new_entries(
 
 def should_buy(entry: dict) -> bool:
     """The backtest's main rule, applied to one announcement."""
-    if entry["first_look"] or entry["is_admin"] or entry.get("tone") is None:
+    if entry["already_there"] or entry["is_admin"] or entry.get("tone") is None:
         return False
     return entry["tone"] >= SIGNAL_THRESHOLD
 
@@ -170,23 +169,33 @@ def make_scorer(session: PoliteSession) -> Scorer:
     return score
 
 
-def poll(session: PoliteSession, scorer: Scorer | None, journal: Path = JOURNAL_PATH) -> list[dict]:
-    """One look at the feed. Returns the new journal entries."""
-    known = {entry["doc_id"] for entry in read_journal(journal)}
+def poll(session: PoliteSession, scorer: Scorer | None, paper_dir: Path = PAPER_DIR) -> list[dict]:
+    """One look at the feed. Returns the new journal entries.
+
+    The first look of a watch needs the complete index. The API loses rows while it rebuilds
+    its index; if we started then, old filings would turn up a little later and look new.
+    """
+    journal, last_look = paper_dir / "journal.jsonl", paper_dir / "last_look.txt"
+    now = datetime.now(UTC)
+    watching = was_watching(last_look, now)
+    if not watching:
+        amf_api.require_complete_index(session)
     isin_to_firm = all_isins(load_universe())
-    records = recent_filings(session, list(isin_to_firm), datetime.now(UTC))
-    entries = new_entries(records, known, isin_to_firm, datetime.now(UTC), not journal.exists())
-    # Create the journal even if the first look finds nothing: the next filing is then really new.
-    journal.parent.mkdir(parents=True, exist_ok=True)
-    journal.touch()
+    since = (now - timedelta(days=LOOK_BACK_DAYS)).date()
+    rows = amf_api.fetch_recent(session, list(isin_to_firm), since)
+    records = [amf_api.normalise_api_row(row) for row in rows]
+    known = {entry["doc_id"] for entry in read_journal(journal)}
+    entries = new_entries(records, known, isin_to_firm, now, already_there=not watching)
+    paper_dir.mkdir(parents=True, exist_ok=True)
     for entry in entries:
         original = entry["lang"] == "fr" or entry["firm_id"] in ENGLISH_FILERS
-        worth_scoring = original and not (entry["first_look"] or entry["is_admin"])
+        worth_scoring = original and not (entry["already_there"] or entry["is_admin"])
         if scorer is not None and worth_scoring:
             entry.update(scorer(entry))
         entry["decided_utc"] = datetime.now(UTC).isoformat()
         entry["buy"] = should_buy(entry)
         append_journal(entry, journal)
+    last_look.write_text(now.isoformat())
     return entries
 
 
@@ -230,41 +239,53 @@ def simulate_trade(entry: dict, bars: pd.DataFrame) -> dict | None:
 
 
 def minute_bars(ticker: str) -> pd.DataFrame:
-    """Yahoo's one-minute prices of the last few sessions, indexed by bar start in UTC."""
+    """Yahoo's one-minute prices of the last sessions, indexed by bar start in UTC.
+
+    Empty if Yahoo has nothing for the ticker, so one bad ticker does not stop the others.
+    """
     raw = yf.Ticker(ticker).history(period="7d", interval="1m", auto_adjust=False)
-    bars = raw.rename(columns=str.lower)[["open", "high", "low", "close"]].dropna()
-    bars.index = pd.DatetimeIndex(bars.index).tz_convert("UTC")
-    return bars
+    if raw.empty:
+        return pd.DataFrame(columns=["open", "close"], index=pd.DatetimeIndex([], tz="UTC"))
+    bars = raw.rename(columns=str.lower)[["open", "close"]].dropna()
+    return bars.set_index(pd.DatetimeIndex(bars.index).tz_convert("UTC"))
 
 
-def settle(journal: Path = JOURNAL_PATH, trades_path: Path = TRADES_PATH) -> pd.DataFrame:
+def settle(paper_dir: Path = PAPER_DIR) -> pd.DataFrame:
     """Price every journalled announcement that can be priced and is not settled yet.
 
     Announcements we did not buy are priced too (`buy` = False): without them we could not tell
     whether the signal picks better trades than chance.
     """
+    trades_path = paper_dir / "trades.csv"
     done = pd.read_csv(trades_path) if trades_path.exists() else pd.DataFrame({"doc_id": []})
-    tickers = load_universe().set_index("firm_id")["yahoo_ticker"]
-    open_entries = [
+    settled_ids = set(done["doc_id"])
+    waiting = [
         entry
-        for entry in read_journal(journal)
-        if not entry["first_look"]
-        and not entry["is_admin"]
-        and entry["doc_id"] not in set(done["doc_id"])
+        for entry in read_journal(paper_dir / "journal.jsonl")
+        if not (entry["already_there"] or entry["is_admin"] or entry["doc_id"] in settled_ids)
     ]
-    bars = {firm: minute_bars(tickers[firm]) for firm in {e["firm_id"] for e in open_entries}}
-    trades = [simulate_trade(entry, bars[entry["firm_id"]]) for entry in open_entries]
-    fresh = pd.DataFrame([trade for trade in trades if trade is not None])
+    tickers = load_universe().set_index("firm_id")["yahoo_ticker"]
+    bars = {firm: minute_bars(tickers[firm]) for firm in {entry["firm_id"] for entry in waiting}}
+    priced = [simulate_trade(entry, bars[entry["firm_id"]]) for entry in waiting]
+    fresh = pd.DataFrame([trade for trade in priced if trade is not None])
+    print(f"{len(fresh)} newly priced, {len(waiting) - len(fresh)} still waiting for prices")
+    if fresh.empty:
+        return done
     table = pd.concat([done, fresh], ignore_index=True) if len(done) else fresh
-    if len(table):
-        table.to_csv(trades_path, index=False)
+    table.to_csv(trades_path, index=False)
     return table
+
+
+def print_entries(entries: list[dict]) -> None:
+    for entry in entries:
+        action = "SIMULATED BUY" if entry["buy"] else "no trade"
+        lag = "already there" if entry["already_there"] else f"{entry['lag_minutes']} min late"
+        print(f"{entry['firm_id']:6} {lag:15} {action:14} {entry['title'][:70]}", flush=True)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Paper trading on new announcements (no orders)")
     parser.add_argument("step", choices=["poll", "loop", "settle"])
-    parser.add_argument("--every", type=int, default=60, help="seconds between looks (loop)")
     parser.add_argument("--no-score", action="store_true", help="only measure the feed's lag")
     arguments = parser.parse_args()
     if arguments.step == "settle":
@@ -273,20 +294,18 @@ def main() -> None:
     settings = load_settings()
     session = PoliteSession(settings.http_user_agent, settings.http_min_seconds_between_requests)
     scorer = None if arguments.no_score else make_scorer(session)
+    if arguments.step == "poll":
+        print_entries(poll(session, scorer))
+        return
     while True:
         try:
-            for entry in poll(session, scorer):
-                action = "SIMULATED BUY" if entry["buy"] else "no trade"
-                lag, title = entry["lag_minutes"], entry["title"][:70]
-                print(f"{entry['firm_id']:6} lag={lag} min  {action}  {title}", flush=True)
-        except RuntimeError as error:
-            # The server is briefly unreachable. Note it and look again at the next turn.
-            if arguments.step == "poll":
-                raise
+            print_entries(poll(session, scorer))
+        except SpendCapExceededError:
+            raise  # no point in going on: the cap will not go away by waiting
+        except (RuntimeError, requests.RequestException, anthropic.APIError) as error:
+            # A server is briefly unreachable or the index is being rebuilt: look again later.
             print(f"skipped one look: {error}", flush=True)
-        if arguments.step == "poll":
-            return
-        time.sleep(arguments.every)
+        time.sleep(SECONDS_BETWEEN_LOOKS)
 
 
 if __name__ == "__main__":
