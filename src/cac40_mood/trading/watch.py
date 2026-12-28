@@ -176,6 +176,9 @@ def poll(session: PoliteSession, scorer: Scorer | None, journal: Path = JOURNAL_
     isin_to_firm = all_isins(load_universe())
     records = recent_filings(session, list(isin_to_firm), datetime.now(UTC))
     entries = new_entries(records, known, isin_to_firm, datetime.now(UTC), not journal.exists())
+    # Create the journal even if the first look finds nothing: the next filing is then really new.
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    journal.touch()
     for entry in entries:
         original = entry["lang"] == "fr" or entry["firm_id"] in ENGLISH_FILERS
         worth_scoring = original and not (entry["first_look"] or entry["is_admin"])

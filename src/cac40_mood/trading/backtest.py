@@ -48,13 +48,21 @@ HOLD_DAYS: int = 5
 COSTS_SHOWN: tuple[float, ...] = (0.0, 0.0005, 0.0010, 0.0020)
 
 
-def events_known_at_open(announcements: pd.DataFrame) -> pd.DataFrame:
-    """One row per firm and session, using only documents a buyer could read before the open."""
+def events_known_at_open(
+    announcements: pd.DataFrame, evening_before_only: bool = False
+) -> pd.DataFrame:
+    """One row per firm and session, using only documents a buyer could read before the open.
+
+    `evening_before_only` also drops documents published on the morning of the session. The
+    official feed shows those only after the opening (reports/09_feed_lag.md), so this is the
+    variant that a buyer who relies on the feed could really have traded.
+    """
     documents = announcements[announcements["period"].isin(ALLOWED_PERIODS)].copy()
     published = pd.to_datetime(documents["published_paris"])
     on_session_day = published.dt.normalize() == documents["event_session"]
     too_late = on_session_day & (published - published.dt.normalize() > LAST_USABLE_TIME)
-    documents = documents[~documents["intraday"] & ~too_late]
+    unusable = on_session_day if evening_before_only else too_late
+    documents = documents[~documents["intraday"] & ~unusable]
     rows = []
     for (firm_id, session), group in documents.groupby(["firm_id", "event_session"]):
         weights = group["confidence"].fillna(0.0).clip(lower=1e-6)
@@ -168,12 +176,14 @@ def results(trades: pd.DataFrame) -> dict[str, pd.DataFrame]:
     }
 
 
-def build_trades(announcements: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
+def build_trades(
+    announcements: pd.DataFrame, prices: pd.DataFrame, evening_before_only: bool = False
+) -> pd.DataFrame:
     """Join events with their return parts; firms outside the main analysis are left out."""
     universe = load_universe()
     firms = main_analysis_firms(universe)
     parts = daily_parts(prices[prices["firm_id"].isin(firms)])
-    trades = events_known_at_open(announcements).merge(
+    trades = events_known_at_open(announcements, evening_before_only).merge(
         parts, left_on=["firm_id", "event_session"], right_on=["firm_id", "date"], how="inner"
     )
     # The tax covers companies with their head office in France: FR ISINs in our universe.
@@ -192,7 +202,11 @@ def markdown_table(table: pd.DataFrame) -> str:
     return "\n".join([header, rule, *lines])
 
 
-def write_report(tables: dict[str, pd.DataFrame], path: Path = REPORT_PATH) -> None:
+def write_report(
+    tables: dict[str, pd.DataFrame],
+    evening_tables: dict[str, pd.DataFrame],
+    path: Path = REPORT_PATH,
+) -> None:
     path.write_text(
         "# Trading backtest: buying after the announcement (train and validation)\n\n"
         "Simulated trades on daily prices. Rules were fixed before the run (DECISIONS #72).\n"
@@ -205,15 +219,21 @@ def write_report(tables: dict[str, pd.DataFrame], path: Path = REPORT_PATH) -> N
         + markdown_table(tables["costs"])
         + "\n\n## Main rule by period, open to close, before costs\n\n"
         + markdown_table(tables["by_period"])
+        + "\n\n## Only news from the evening before (added after seeing the tables above)\n\n"
+        "The official feed shows morning announcements only after the opening\n"
+        "(`reports/09_feed_lag.md`). This repeats the first table without them. Exploratory.\n\n"
+        + markdown_table(evening_tables["parts"])
         + "\n"
     )
 
 
 def main() -> None:
     announcements = pd.read_parquet(BUNDLE_DIR / "announcements.parquet")
-    trades = build_trades(announcements, pd.read_parquet(PRICES_PATH))
-    tables = results(trades)
-    write_report(tables)
+    prices = pd.read_parquet(PRICES_PATH)
+    write_report(
+        results(build_trades(announcements, prices)),
+        results(build_trades(announcements, prices, evening_before_only=True)),
+    )
     print(REPORT_PATH.read_text())
 
 

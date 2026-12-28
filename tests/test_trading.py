@@ -36,6 +36,8 @@ def test_only_documents_readable_before_the_open_are_used() -> None:
     events = backtest.events_known_at_open(documents)
     assert len(events) == 1
     assert events["tone"].iloc[0] == pytest.approx(0.5)
+    evening = backtest.events_known_at_open(documents, evening_before_only=True)
+    assert evening["tone"].tolist() == [pytest.approx(0.4)]
 
 
 def test_test_period_is_never_used() -> None:
@@ -162,3 +164,22 @@ def test_trade_after_the_close_waits_for_the_next_session() -> None:
     assert trade["entry_price"] == 105.0
     assert trade["exit_price"] == 107.0
     assert trade["missed_move"] == pytest.approx(0.05)
+
+
+def test_first_empty_look_does_not_hide_the_next_filing(tmp_path, monkeypatch) -> None:
+    journal = tmp_path / "journal.jsonl"
+    monkeypatch.setattr(watch, "recent_filings", lambda *args: [])
+    assert watch.poll(session=None, scorer=None, journal=journal) == []
+    new = [record("NEW", "2026-12-28T10:00:00Z")]
+    monkeypatch.setattr(watch, "recent_filings", lambda *args: new)
+    entries = watch.poll(session=None, scorer=None, journal=journal)
+    assert [entry["first_look"] for entry in entries] == [False]
+    assert watch.poll(session=None, scorer=None, journal=journal) == []
+
+
+def test_part_of_day_uses_paris_time() -> None:
+    from cac40_mood.trading.feed_lag import part_of_day
+
+    summer_morning = pd.Timestamp("2026-07-01 06:30", tz="UTC").tz_convert("Europe/Paris")
+    assert part_of_day(summer_morning) == "before the open"
+    assert part_of_day(pd.Timestamp("2026-07-01 17:30")) == "after the close or weekend"

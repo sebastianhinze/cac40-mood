@@ -265,3 +265,11 @@ HTML report regenerated from it (DECISIONS #70); earlier commits in the git hist
 **Audit of the git history (all commits, 2026-11-12):** no `.env` was ever committed; no API-key pattern
 (`sk-ant-…` or long key assignments) appears in any diff; nothing under `data/` was committed except `.gitkeep`
 files; no Loughran-McDonald word list. Done before the first push to GitHub.
+
+## 12. How fast the official feed is (measured 2026-12-28)
+
+- PDFs reach the DILA server about two hours after publication (median 111 to 136 minutes by time of day, 150
+  announcements; `reports/09_feed_lag.md`, rebuilt with `python -m cac40_mood.trading.feed_lag`).
+- On Monday 28 December 2026 at 16:03 UTC the newest announcement of our firms in the API was from 23 December, although
+  the index was complete by its own row count. Christmas week, so possibly not typical.
+- Fine for research on daily data. Not usable for reacting to news: morning announcements appear after the opening.
