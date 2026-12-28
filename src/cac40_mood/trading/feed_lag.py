@@ -7,6 +7,9 @@ time minus publication time is the delay before anyone could read the document f
 
 Caveats: a file that was uploaded a second time shows the later time, so the median is a better
 summary than the mean. The hourly raw bundles of the DILA archive were not measured.
+
+Unlike a research snapshot, this does not need the API's complete index: a rebuild can shorten
+the list we sample from, but it does not change how late the listed documents were.
 """
 
 from __future__ import annotations
@@ -74,7 +77,7 @@ def measure(session: PoliteSession, sample: pd.DataFrame) -> pd.DataFrame:
 def summarise(measured: pd.DataFrame) -> pd.DataFrame:
     """Delay per part of day, and the share that was there before the next opening."""
     rows = []
-    for label, group in measured.groupby("published"):
+    for label, group in [*measured.groupby("published"), ("all", measured)]:
         quantiles = group["delay_minutes"].quantile([0.1, 0.5, 0.9])
         rows.append(
             {
@@ -92,11 +95,11 @@ def summarise(measured: pd.DataFrame) -> pd.DataFrame:
 def main() -> None:
     settings = load_settings()
     session = PoliteSession(settings.http_user_agent, settings.http_min_seconds_between_requests)
-    amf_api.require_complete_index(session)
     start: date = datetime.now(UTC).date() - timedelta(days=WINDOW_DAYS)
     rows = amf_api.fetch_recent(session, list(all_isins(load_universe())), start)
     frame = pd.DataFrame([amf_api.normalise_api_row(row) for row in rows])
-    frame = frame.drop_duplicates("doc_id").reset_index(drop=True)
+    # The API returns rows in changing order. Sorted, the same list always gives the same sample.
+    frame = frame.drop_duplicates("doc_id").sort_values("doc_id").reset_index(drop=True)
     frame = frame[~frame["type_code"].map(classify_type_code).isin(ADMIN_CLASSES)]
     frame = frame.join(conservative_timestamp(frame)).dropna(subset="ts_utc")
     sample = frame.sample(min(SAMPLE_SIZE, len(frame)), random_state=SEED)
@@ -110,8 +113,7 @@ def main() -> None:
         + markdown_table(summarise(measured))
         + f"\n\n{100 * measured['just_after_the_hour'].mean():.0f}% of the uploads happened in the "
         f"first {BATCH_MINUTES} minutes of an hour: the feed is filled in batches.\n\n"
-        f"Measured {datetime.now(UTC):%Y-%m-%d %H:%M} UTC. Newest document of our firms in the API "
-        f"at that\nmoment: {frame['ts_utc'].max():%Y-%m-%d %H:%M} UTC.\n"
+        f"Measured {datetime.now(UTC):%Y-%m-%d %H:%M} UTC.\n"
     )
     print(REPORT_PATH.read_text())
 

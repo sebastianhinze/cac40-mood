@@ -401,3 +401,6 @@ def test_feed_lag_is_upload_time_minus_publication_time() -> None:
     assert row["delay_minutes"] == pytest.approx(180.75)
     assert not row["in_time"]
     assert row["just_after_the_hour"]
+    table = feed_lag.summarise(pd.DataFrame([row, row]))
+    assert table["published"].tolist() == ["before the open", "all"]
+    assert table["documents"].tolist() == [2, 2]

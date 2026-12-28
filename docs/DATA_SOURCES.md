@@ -268,11 +268,12 @@ files; no Loughran-McDonald word list. Done before the first push to GitHub.
 
 ## 12. How fast the official feed is (measured 2026-12-28)
 
-- PDFs reach the server that the API links to about two hours after publication, in batches roughly once an hour.
+- PDFs reach the server that the API links to about two hours after publication, in batches at the full hour.
   Numbers: `reports/09_feed_lag.md`, rebuilt with `python -m cac40_mood.trading.feed_lag`.
 - The feed can stand still for days. On Monday 28 December 2026 at 15:59 UTC, with the index complete (542,908 rows),
   the newest filing of any issuer was from 23 December, 17:18 UTC. Christmas week, so possibly not typical.
 - Fine for research on daily data. Not usable for reacting to news: morning announcements appear after the opening.
+  Evening announcements are nearly always (95%) there by the next opening.
 - Not measured: the hourly raw bundles at `echanges.dila.gouv.fr`, which may be somewhat faster.
 
 ## 13. French financial transaction tax (checked 2026-12-28)
