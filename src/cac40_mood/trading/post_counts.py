@@ -39,7 +39,8 @@ DAYS_BEFORE: int = 30
 NEW_YORK: str = "America/New_York"
 PILOT_CASES: int = 20
 FAMOUS: tuple[tuple[str, str], ...] = (("GME", "2021-01-13"), ("AMC", "2021-01-21"))
-MAX_ATTEMPTS: int = 3
+MAX_ATTEMPTS: int = 4
+OUTAGE_WAIT_SECONDS: float = 10.0
 LONGEST_WAIT_SECONDS: float = 16 * 60  # X counts its limit of 300 requests per 15 minutes
 
 
@@ -70,7 +71,7 @@ def book_request(log: SpendLog, label: str) -> None:
 def buy_counts(
     session: requests.Session, log: SpendLog, symbol: str, day: pd.Timestamp, folder: Path
 ) -> Path:
-    """Buy one case unless it is on disk. When X says "too many requests", wait and try again."""
+    """Buy one case unless it is on disk. Wait and try again when X is full (429) or down (5xx)."""
     path = answer_path(symbol, day, folder)
     if path.exists():
         return path
@@ -87,6 +88,9 @@ def buy_counts(
         if response.status_code == 429:
             reset = float(response.headers.get("x-rate-limit-reset", time.time() + 60))
             time.sleep(min(max(reset - time.time(), 1.0), LONGEST_WAIT_SECONDS))
+            continue
+        if response.status_code >= 500:
+            time.sleep(OUTAGE_WAIT_SECONDS)
             continue
         # Any other error (wrong key, no credit left) would hit every case, so stop here.
         if response.status_code != 200:

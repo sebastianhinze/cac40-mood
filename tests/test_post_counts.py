@@ -72,6 +72,16 @@ def test_a_refused_request_is_repeated_and_counted(tmp_path, monkeypatch):
     assert log.total_spent() == pytest.approx(0.02)
 
 
+def test_a_short_outage_does_not_stop_the_run(tmp_path, monkeypatch):
+    waits = []
+    monkeypatch.setattr(post_counts.time, "sleep", waits.append)
+    session = FakeSession([FakeAnswer(503), FakeAnswer()])
+    log = SpendLog(tmp_path / "spend.jsonl", cap_usd=1.0)
+    path = post_counts.buy_counts(session, log, "GME", DAY, tmp_path)
+    assert path.exists()
+    assert waits == [post_counts.OUTAGE_WAIT_SECONDS]
+
+
 def test_a_wrong_key_stops_the_run(tmp_path):
     log = SpendLog(tmp_path / "spend.jsonl", cap_usd=1.0)
     with pytest.raises(RuntimeError, match="401"):
