@@ -106,7 +106,21 @@ uv run streamlit run app/main.py
 The dashboard reads `public_data/` and `reports/`; no API calls. When `data/processed/texts.parquet`
 exists locally it also shows a short excerpt of each filing (never in the public version).
 
-## 7. Deploy the dashboard on Streamlit Community Cloud
+## 7. Trading check (phase 9, simulated trades only)
+
+```bash
+uv run python -m cac40_mood.trading.backtest        # needs prices.parquet; writes reports/09_trading_backtest.md
+uv run python -m cac40_mood.trading.feed_lag        # about 2 min; writes reports/09_feed_lag.md
+uv run python -m cac40_mood.trading.watch loop --no-score   # watch the feed, no LLM cost
+uv run python -m cac40_mood.trading.watch loop      # also score and decide (needs ANTHROPIC_API_KEY)
+uv run python -m cac40_mood.trading.watch settle    # price the simulated trades; run at least weekly
+```
+
+With the local tables in `data/processed/` the backtest uses exactly the project's analysis set. On a fresh clone it
+uses the public bundle and says in the report what it could not leave out. The watcher looks every five minutes and
+keeps its journal in `data/paper/`. No order is ever sent.
+
+## 8. Deploy the dashboard on Streamlit Community Cloud
 
 The repository is ready for it: entry point `app/main.py`, dependencies in `app/requirements.txt`
 (read before anything at the repository root), theme in `.streamlit/config.toml`, data in

@@ -265,3 +265,24 @@ HTML report regenerated from it (DECISIONS #70); earlier commits in the git hist
 **Audit of the git history (all commits, 2026-11-12):** no `.env` was ever committed; no API-key pattern
 (`sk-ant-…` or long key assignments) appears in any diff; nothing under `data/` was committed except `.gitkeep`
 files; no Loughran-McDonald word list. Done before the first push to GitHub.
+
+## 12. How fast the official feed is (measured 2026-12-28)
+
+- PDFs reach the server that the API links to about two hours after publication, in batches at the full hour.
+  Numbers: `reports/09_feed_lag.md`, rebuilt with `python -m cac40_mood.trading.feed_lag`.
+- The feed can stand still for days. On Monday 28 December 2026 at 15:59 UTC, with the index complete (542,908 rows),
+  the newest filing of any issuer was from 23 December, 17:18 UTC. Christmas week, so possibly not typical.
+- Fine for research on daily data. Not usable for reacting to news: morning announcements appear after the opening.
+  Evening announcements are nearly always (95%) there by the next opening.
+- Not measured: the hourly raw bundles at `echanges.dila.gouv.fr`, which may be somewhat faster.
+
+## 13. French financial transaction tax (checked 2026-12-28)
+
+- **0.4%** of the purchase price since 1 April 2025, 0.3% before
+  ([BOFiP, BOI-TCA-FIN-10-30 §150](https://bofip.impots.gouv.fr/doctrine/BOI-TCA-FIN-10-30)). Same rate in the version of
+  [article 235 ter ZD CGI](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051764916) in force since 1 January 2026.
+- It is charged on the **net purchase at the end of the day** (same BOFiP page, §130). Buying and selling the same number
+  of shares on one day is therefore not taxed.
+- It covers companies with their head office in France and a market value above EUR 1 billion. The
+  [official list of 1 December 2026](https://bofip.impots.gouv.fr/bofip/9789-PGP.html/identifiant=BOI-ANNX-000467-20261216)
+  names 34 of our 37 firms. Not on it: Eurofins, Euronext and STMicroelectronics.

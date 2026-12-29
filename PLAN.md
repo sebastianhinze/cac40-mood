@@ -13,6 +13,7 @@ Effort = focused working days (rough). Each phase ends with: stop, ≤10-bullet 
 | 6 Final test evaluation | 1 | ✅ 2026-11-12: run once on tag `phase6-freeze` (f939524); RQ3 and RQ4 not confirmed (`reports/06_test_results.md`, `docs/FINDINGS.md`) |
 | 7 Dashboard | 2 | ✅ 2026-11-12: `app/main.py` on the public bundle (`public_data/`), ready for Streamlit Community Cloud (DECISIONS #66-#70) |
 | 8 Write-up | 2 | 🟡 README rewritten, run guide, LICENSE, sharing check (2026-11-12); 2–4 page report and interview Q&A not started |
+| 9 Trading check | 2 | 🟡 backtest and feed-delay results 2026-12-28 (DECISIONS #74-#76): no profit after costs, feed about two hours late. Watcher written, not yet run over time; waiting for my OK |
 
 ## Phase 1: Data
 - `universe.csv`: 37 firms → name, ticker, ISIN, LEI, index-entry date. Cross-check with Euronext.
@@ -70,3 +71,8 @@ Effort = focused working days (rough). Each phase ends with: stop, ≤10-bullet 
 ## Phase 8: Write-up
 - README (5-minute story), a 2–4 page report (method, results, biases, limitations), and an interview Q&A cheat sheet from DECISIONS.md.
 - **Done when:** a fresh clone with the documented steps reproduces the figures.
+
+## Phase 9: Trading check (simulated only)
+- Backtest: buy at the first price available after the news, minus costs, on train and validation (`trading/backtest.py`).
+- Watcher: how late does the official feed show a filing, how much of the move is missed, what is left (`trading/watch.py`).
+- **Done when:** `reports/09_trading_backtest.md` exists and the watcher has measured the feed's lag on new filings.

@@ -71,6 +71,22 @@ def fetch_isin(session: PoliteSession, isin: str, start: date, end: date) -> lis
     return [json.loads(line) for line in lines if line.strip()]
 
 
+def require_complete_index(session: PoliteSession) -> None:
+    """Raise unless the index currently answers with every row the catalog lists."""
+    live, catalog = index_row_counts(session)
+    if live != catalog:
+        raise IndexRebuildingError(f"index has {live} of {catalog} rows")
+
+
+def fetch_recent(session: PoliteSession, isins: list[str], since: date) -> list[dict]:
+    """All rows of several ISINs since a date, in one request (for watching new filings)."""
+    any_isin = " or ".join(f"{ISIN_FIELD}='{isin}'" for isin in isins)
+    where = f"({any_isin}) and {DATE_FIELD}>=date'{since.isoformat()}'"
+    response = session.get(f"{API_DATASET_URL}/exports/jsonl", params={"where": where})
+    response.raise_for_status()
+    return [json.loads(line) for line in response.text.splitlines() if line.strip()]
+
+
 def fetch_snapshot(
     session: PoliteSession, isins: list[str], start: date, end: date, out_dir: Path
 ) -> dict[str, int]:

@@ -100,4 +100,4 @@ The key control in RQ3: announcements alone raise volatility (earnings days are 
 - News media, social media, analyst reports. Official filings only.
 - Historical index membership, and the 3 foreign-filed members.
 - Translation, LLM fine-tuning, the large-model scorer at scale (a Sonnet subsample for robustness is allowed).
-- Live trading, real-time ingestion, cloud deployment.
+- Live trading, real-time ingestion, cloud deployment. (Phase 9 adds *simulated* trades on new filings: DECISIONS #71.)

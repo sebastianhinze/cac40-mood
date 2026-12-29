@@ -54,6 +54,11 @@ class PoliteSession:
             time.sleep(2.0 * (attempt + 1))
         raise RuntimeError(f"Giving up on {url} after {MAX_ATTEMPTS} attempts") from last_error
 
+    def head(self, url: str, timeout: float = 30.0) -> requests.Response:
+        """HEAD with the same rate limit: a file's headers (size, upload time) without the file."""
+        self._wait_for_turn()
+        return self._session.head(url, timeout=timeout)
+
 
 def download_to_file(session: PoliteSession, url: str, destination: Path) -> str:
     """Download `url` to `destination` unless the file is already there.
