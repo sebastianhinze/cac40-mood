@@ -28,6 +28,9 @@ Rules, committed before any list of filings was downloaded:
 - this is the third model judged on 2023 and 2024, after price alone and posts. Every try makes a
   lucky hit more likely, so a good result here still has to pass the final test. What goes into
   that test is written down before any price from 2025 on is loaded.
+
+The table under "Follow-up look" was added after the first results were seen. It explains them and
+does not count as evidence of its own.
 """
 
 from __future__ import annotations
@@ -104,6 +107,26 @@ def usable(cases: pd.DataFrame) -> pd.DataFrame:
     return cases[cases["filings_past_year"] > 0].reset_index(drop=True)
 
 
+def gap_by_holding(cases: pd.DataFrame, sold: pd.Series) -> pd.DataFrame:
+    """Does the difference grow if the short is held longer? New shares may weigh down slowly."""
+    rows = []
+    for hold in hype.HOLD_DAYS:
+        gap = short_gap(cases, sold, f"short_{hold}")
+        rows.append(
+            {
+                "hold_sessions": hold,
+                "prospectus_mean_pct": 100 * cases.loc[sold, f"short_{hold}"].mean(),
+                "others_mean_pct": 100 * cases.loc[~sold, f"short_{hold}"].mean(),
+                "assumed_costs_pct": 100 * hype.cost(hold),
+                "difference_points": gap["mean_pct"],
+                "ci_low": gap["ci_low_pct"],
+                "ci_high": gap["ci_high_pct"],
+                "p_value": gap["p_value"],
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def main() -> None:
     trades = hype.load_trades()
     joined = add_sales(trades, pd.read_parquet(FILINGS_PATH))
@@ -160,6 +183,9 @@ def main() -> None:
             f"{100 * after[sold].mean():.0f}% of the companies that had one in the past year, "
             f"{100 * after[~sold].mean():.0f}% of the others.",
             short_table({"prospectus after the jump": cases[after], "none": cases[~after]}),
+            "## Follow-up look (added after seeing the results above)",
+            "Main number 1 for other holding periods:",
+            markdown_table(gap_by_holding(cases, sold)),
         ]
     )
     REPORT_PATH.write_text(text + "\n")

@@ -89,11 +89,11 @@ def surge_third(cases: pd.DataFrame) -> pd.Series:
     return pd.cut(cases["log_surge"], borders, labels=list(THIRDS))
 
 
-def short_gap(cases: pd.DataFrame, in_group: pd.Series) -> dict[str, float]:
+def short_gap(cases: pd.DataFrame, in_group: pd.Series, column: str = SHORT) -> dict[str, float]:
     """How much more the short earns inside a group of cases than outside it."""
     group = in_group.astype(float).rename("group")
     weeks = cases["date"].dt.to_period("W").astype("category").cat.codes
-    fit = sm.OLS(cases[SHORT], sm.add_constant(group)).fit(
+    fit = sm.OLS(cases[column], sm.add_constant(group)).fit(
         cov_type="cluster", cov_kwds={"groups": weeks}
     )
     return row_from(fit.params["group"], fit.bse["group"], len(cases))
