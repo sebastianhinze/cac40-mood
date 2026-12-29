@@ -74,6 +74,12 @@ def row_from(mean: float, error: float, count: int) -> dict[str, float]:
     }
 
 
+def on_index_sessions(prices: pd.DataFrame) -> pd.DataFrame:
+    """Keep only days on which the index traded. Yahoo also lists shares on some holidays."""
+    sessions = prices.loc[prices["firm_id"] == INDEX_ID, "date"]
+    return prices[prices["date"].isin(sessions)]
+
+
 def firm_days(prices: pd.DataFrame) -> pd.DataFrame:
     """Per firm and session: returns, the distance to the other firms, and the reversal trade.
 
@@ -190,7 +196,7 @@ def holm(p_values: list[float]) -> list[float]:
 
 
 def main() -> None:
-    prices = drop_test_period(load_raw_prices(LONG_PRICES_DIR), "date")
+    prices = on_index_sessions(drop_test_period(load_raw_prices(LONG_PRICES_DIR), "date"))
     news = pd.read_parquet(BUNDLE_DIR / "announcements.parquet")
     news = drop_test_period(news, "event_session")
     days = add_news_flag(firm_days(prices), news)

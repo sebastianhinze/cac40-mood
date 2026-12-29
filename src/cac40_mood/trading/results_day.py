@@ -32,19 +32,41 @@ from cac40_mood.data.filings import build_filings, combine_sources, feed_is_obse
 from cac40_mood.data.prices import INDEX_ID, load_raw_prices
 from cac40_mood.data.sessions import trading_sessions
 from cac40_mood.data.universe import all_isins, load_universe, main_analysis_firms
-from cac40_mood.splits import drop_test_period
+from cac40_mood.splits import VAL_END, drop_test_period
 from cac40_mood.trading.backtest import NOT_TAXED, markdown_table, round_trip_cost
 from cac40_mood.trading.screen import (
     LONG_PRICES_DIR,
     STOCK_COST_PER_SIDE,
     firm_days,
+    on_index_sessions,
     results_sessions,
     summary,
 )
 
 OLD_FILINGS_DIR: Path = RAW_DIR / "amf_old_api"
+LEFT_FILINGS_DIR: Path = RAW_DIR / "amf_left_api"
+LEFT_PRICES_DIR: Path = RAW_DIR / "prices_left"
 OLD_START: date = date(2011, 1, 1)
 OLD_END: date = date(2018, 6, 30)
+# Firms that were in the CAC 40 at some point since 2011, dropped out, and still trade. Adding
+# them is the check on survivorship. Firms that were bought or delisted (EDF, Alcatel-Lucent,
+# Natixis) have no Yahoo prices and are still missing.
+LEFT_INDEX: dict[str, str] = {
+    "FR0013506730": "VK",
+    "FR0000120354": "VK",
+    "FR0000121964": "LI",
+    "FR0013176526": "FR",
+    "FR0000130338": "FR",
+    "FR0000121220": "SW",
+    "FR0000051732": "ATO",
+    "FR0011981968": "WLN",
+    "FR0000127771": "VIV",
+    "FR0010220475": "ALO",
+    "FR0000051807": "TEP",
+    "FR0010908533": "EDEN",
+}
+# The API alone has few filings between these dates; the project fills them from an archive.
+THIN_FEED: tuple[str, str] = ("2018-07-01", "2020-06-30")
 REPORT_PATH: Path = PROJECT_ROOT / "reports" / "10_results_day.md"
 
 RESULTS_WORDS: str = (
@@ -70,9 +92,21 @@ def old_filings(sessions: pd.DatetimeIndex) -> pd.DataFrame:
     return filings[~filings["is_admin"]]
 
 
-def trades_from(filings: pd.DataFrame, days: pd.DataFrame) -> pd.DataFrame:
-    """One trade per firm and results session."""
-    firms = main_analysis_firms(load_universe())
+def left_index_trades(prices: pd.DataFrame, sessions: pd.DatetimeIndex) -> pd.DataFrame:
+    """The same trade in firms that dropped out of the index, against all firms together."""
+    left = drop_test_period(load_raw_prices(LEFT_PRICES_DIR), "date")
+    days = firm_days(on_index_sessions(pd.concat([prices, left])))
+    combined = combine_sources(read_raw_records(LEFT_FILINGS_DIR), [])
+    filings = keep_documents(build_filings(combined, LEFT_INDEX, sessions, OLD_START, VAL_END))
+    usable = ~filings["is_admin"] & ~filings["event_session"].between(*THIN_FEED)
+    return trades_from(filings[usable], days, sorted(set(LEFT_INDEX.values())))
+
+
+def trades_from(
+    filings: pd.DataFrame, days: pd.DataFrame, firms: list[str] | None = None
+) -> pd.DataFrame:
+    """One trade per firm and results session, by default for the project's 36 firms."""
+    firms = firms or main_analysis_firms(load_universe())
     chosen = filings[about_results(filings["title"]) & filings["firm_id"].isin(firms)]
     trades = results_sessions(chosen.assign(topic="results")).merge(days, on=["firm_id", "date"])
     taxed = ~trades["firm_id"].isin(NOT_TAXED)
@@ -85,7 +119,7 @@ def trades_from(filings: pd.DataFrame, days: pd.DataFrame) -> pd.DataFrame:
 
 
 def main() -> None:
-    prices = drop_test_period(load_raw_prices(LONG_PRICES_DIR), "date")
+    prices = on_index_sessions(drop_test_period(load_raw_prices(LONG_PRICES_DIR), "date"))
     sessions = trading_sessions(prices[prices["firm_id"] == INDEX_ID])
     days = firm_days(prices)
     bundle = drop_test_period(
@@ -95,7 +129,12 @@ def main() -> None:
     old = trades_from(old_filings(sessions), days)
     new = trades_from(bundle, days)
     rows = []
-    for label, trades in (("2011 to mid-2018", old), ("2019 to mid-2024", new)):
+    samples = (
+        ("2011 to mid-2018", old),
+        ("2019 to mid-2024", new),
+        ("firms that left the index, 2011 to mid-2024", left_index_trades(prices, sessions)),
+    )
+    for label, trades in samples:
         for column, meaning in (
             ("gross", "before costs"),
             ("net_no_tax", "after 0.10% per side"),
@@ -113,8 +152,8 @@ def main() -> None:
         [
             "# Results-day premium: check on older years",
             "Rules: `src/cac40_mood/trading/results_day.py`, committed before the first run.\n"
-            "Return on the results session minus the average firm. Intervals are 95%, clustered by\n"
-            "day. The main number of the check is the first row. The test period was not used.",
+            "Return on the results session minus the average firm. Intervals are 95%, clustered\n"
+            "by day. The main number of the check is the first row. The test period was not used.",
             markdown_table(pd.DataFrame(rows)),
             "## By year, before costs (exploratory)",
             markdown_table(pd.DataFrame(years)),
