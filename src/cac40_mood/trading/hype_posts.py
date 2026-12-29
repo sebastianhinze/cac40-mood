@@ -21,6 +21,9 @@ Rules, committed before any count was bought:
 - Holm over the two main numbers. All other tables are details;
 - the model that ranks more pairs correctly in 2023 and 2024 goes into the one final test on 2025
   and 2026. It is fitted again on 2019 to 2024 first. A tie goes to the model without posts.
+
+Changed after the result and before any price from 2025 on was loaded: the posts helped by only
+0.2 points, so they stay out of the final test (DECISIONS #92).
 """
 
 from __future__ import annotations
@@ -140,11 +143,6 @@ def ranking_gain(cases: pd.DataFrame, features: tuple[str, ...] = ALL_FEATURES) 
         "ci_high": 100 * np.quantile(gains, 0.975),
         "p_value": min(1.0, 2 * min((gains <= 0).mean(), (gains >= 0).mean())),
     }
-
-
-def better_features(cases: pd.DataFrame) -> tuple[str, ...]:
-    """The model that goes into the final test. A tie goes to the simpler one."""
-    return ALL_FEATURES if ranking_gain(cases)["gain"] > 0 else hype.FEATURES
 
 
 def short_table(parts: dict[str, pd.DataFrame]) -> str:
