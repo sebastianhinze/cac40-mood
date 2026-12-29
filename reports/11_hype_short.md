@@ -4,6 +4,9 @@ Rules: `src/cac40_mood/trading/hype.py`, committed before the first run. Simulat
 on daily Yahoo prices, 2019 to 2024. Positive = the short made money. Returns are
 against the small-company fund IWM. The main number is the row for 5 sessions.
 Shares with prices: 2608. Shares with at least one event: 634.
+Missing: shares that were delisted, fell below 1 dollar or hardly trade today. That
+probably hides some winning shorts, and a few losing ones that were bought up.
+Costs assumed: 0.50% for the round trip and a borrowing fee of 50% a year.
 
 | trade | trades | mean_pct | ci_low_pct | ci_high_pct | median_pct | wins_pct | worst_pct | mean_after_costs_pct |
 |---|---|---|---|---|---|---|---|---|

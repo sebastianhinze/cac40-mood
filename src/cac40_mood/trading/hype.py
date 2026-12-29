@@ -280,7 +280,10 @@ def main() -> None:
             "on daily Yahoo prices, 2019 to 2024. Positive = the short made money. Returns are\n"
             "against the small-company fund IWM. The main number is the row for 5 sessions.\n"
             f"Shares with prices: {shares['symbol'].nunique()}. "
-            f"Shares with at least one event: {trades['symbol'].nunique()}.",
+            f"Shares with at least one event: {trades['symbol'].nunique()}.\n"
+            "Missing: shares that were delisted, fell below 1 dollar or hardly trade today. That\n"
+            "probably hides some winning shorts, and a few losing ones that were bought up.\n"
+            "Costs assumed: 0.50% for the round trip and a borrowing fee of 50% a year.",
             markdown_table(pd.DataFrame(rows)),
             f"Shares that rose at least 25% above the entry price within the 5 sessions: "
             f"{100 * (trades['worst_moment'] >= STOP_LOSS).mean():.0f}% of trades. "
