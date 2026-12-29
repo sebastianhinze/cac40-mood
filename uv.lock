@@ -176,6 +176,7 @@ source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "arch" },
+    { name = "curl-cffi" },
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "pandas" },
@@ -210,6 +211,7 @@ dev = [
 requires-dist = [
     { name = "anthropic" },
     { name = "arch" },
+    { name = "curl-cffi", specifier = ">=0.17.0" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "numpy" },
     { name = "pandas" },

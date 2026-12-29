@@ -8,9 +8,10 @@ leaves the same footprint: a big jump on far more trading than usual. It tells u
 "falls back after a week or so" part is true, and how dangerous the short is.
 
 Rules, committed before the first run:
-- shares: every US share in Yahoo's short-interest list (about 3,800). Shares that were delisted
-  since are missing. Many of those went to zero, so the real result of shorting was better than
-  shown here, but takeovers are missing too;
+- shares: every US share above 1 dollar with more than 200,000 shares traded a day on 29 December
+  2026 (`us_prices.py`), 3,787 in all, of which 2,608 have prices before 2025. Shares that were
+  delisted, fell below 1 dollar or are hardly traded today are missing. Many of those crashed, so
+  shorting probably did better than shown here. Shares that were bought up are missing too;
 - hype: up 30% or more within 5 sessions, on at least 4 times the usual trading (the 60 sessions
   before the jump), with at least 20 million dollars traded a day. One event per 20 sessions;
 - trade: sell short at the NEXT open, buy back at the close 5 sessions after the event day. The
@@ -20,6 +21,9 @@ Rules, committed before the first run:
   judged on events of 2023 and 2024 only. It uses price and volume, so it is the bar that a model
   with post counts has to beat;
 - prices from 2025 on are not loaded. They stay untouched for the final check of a later model.
+
+The tables under "Follow-up looks" were added after the first results were seen. They explain
+those results and do not count as evidence of their own.
 """
 
 from __future__ import annotations
@@ -178,6 +182,39 @@ def fall_probability(trades: pd.DataFrame) -> pd.DataFrame:
     return late
 
 
+def model_weights(trades: pd.DataFrame) -> pd.DataFrame:
+    """What the model learned from the early events: plus = makes a fall more likely."""
+    early = trades[trades["date"] < MODEL_SPLIT]
+    names = list(FEATURES)
+    scaled = ((early[names] - early[names].mean()) / early[names].std()).clip(-3, 3)
+    weeks = early["date"].dt.to_period("W").astype("category").cat.codes
+    fit = sm.Logit((early[f"short_{MAIN_HOLD}"] > 0).astype(float), sm.add_constant(scaled)).fit(
+        disp=0, cov_type="cluster", cov_kwds={"groups": weeks}
+    )
+    table = pd.DataFrame({"weight": fit.params, "z": fit.tvalues, "p_value": fit.pvalues})
+    return table.drop("const").reset_index(names="feature")
+
+
+def follow_up_looks(late: pd.DataFrame) -> pd.DataFrame:
+    """The third the model is most sure about: other holding periods, a stop, and each year."""
+    top = late[late["third"] == "most likely"]
+    looks = {f"hold {hold}": (top, f"short_{hold}", hold) for hold in HOLD_DAYS}
+    looks["hold 5, stop at 25% loss"] = (top, "short_with_stop", MAIN_HOLD)
+    for year in (2023, 2024):
+        looks[f"hold 5, only {year}"] = (top[top["date"].dt.year == year], "short_5", MAIN_HOLD)
+    without_best = top.sort_values("short_5").iloc[:-5]
+    looks["hold 5, without its 5 best trades"] = (without_best, "short_5", MAIN_HOLD)
+    return pd.DataFrame(
+        {"trade": name, **describe(part[column], part["date"], cost(hold))}
+        for name, (part, column, hold) in looks.items()
+    )
+
+
+def break_even_fee(mean_return: float) -> float:
+    """Yearly borrowing fee that would eat the whole average gain of a 5-session short."""
+    return (mean_return - ROUND_TRIP_COST) * 252 / MAIN_HOLD
+
+
 def area_under_curve(score: pd.Series, happened: pd.Series) -> float:
     """Chance that a randomly picked faller got a higher score than a random non-faller."""
     ranks = rankdata(score)
@@ -234,13 +271,16 @@ def main() -> None:
         }
         for label, part in late.groupby("third", observed=True)
     ]
+    top = late[late["third"] == "most likely"]
     quality = area_under_curve(late["fall_probability"], late[main_column] > 0)
     text = "\n\n".join(
         [
             "# Shorting hyped US shares: first look with a price-and-volume stand-in",
             "Rules: `src/cac40_mood/trading/hype.py`, committed before the first run. Simulated\n"
             "on daily Yahoo prices, 2019 to 2024. Positive = the short made money. Returns are\n"
-            "against the small-company fund IWM. The main number is the row for 5 sessions.",
+            "against the small-company fund IWM. The main number is the row for 5 sessions.\n"
+            f"Shares with prices: {shares['symbol'].nunique()}. "
+            f"Shares with at least one event: {trades['symbol'].nunique()}.",
             markdown_table(pd.DataFrame(rows)),
             f"Shares that rose at least 25% above the entry price within the 5 sessions: "
             f"{100 * (trades['worst_moment'] >= STOP_LOSS).mean():.0f}% of trades. "
@@ -252,6 +292,16 @@ def main() -> None:
             f"Share of (faller, non-faller) pairs ranked correctly: {100 * quality:.0f}%.\n"
             "A coin gets 50%.",
             markdown_table(pd.DataFrame(thirds)),
+            "## Follow-up looks (added after seeing the results above)",
+            "The most likely fallers of 2023 and 2024:",
+            markdown_table(follow_up_looks(late)),
+            f"Of these trades, {100 * (top['worst_moment'] >= STOP_LOSS).mean():.0f}% rose at "
+            f"least 25% above the entry price on the way, and "
+            f"{100 * (top['worst_moment'] >= 1).mean():.0f}% at least doubled. A borrowing fee of "
+            f"{100 * break_even_fee(top[main_column].mean()):.0f}% a year would eat the "
+            "average gain.",
+            "What the model learned from 2019 to 2022 (plus = a fall is more likely):",
+            markdown_table(model_weights(trades)),
         ]
     )
     REPORT_PATH.write_text(text + "\n")
