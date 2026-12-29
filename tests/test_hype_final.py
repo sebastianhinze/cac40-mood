@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from cac40_mood.trading import hype, hype_final
+from cac40_mood.trading import hype, hype_final, hype_longer
 
 
 def _cases(number: int, start: str, end: str, seed: int) -> pd.DataFrame:
@@ -48,3 +48,16 @@ def test_only_huge_moves_inside_a_case_are_looked_up(monkeypatch):
     assert moves["day"].tolist() == [days[32]]
     monkeypatch.setattr(hype_final, "FORGOTTEN_SPLITS", (("ABC", str(days[30].date())),))
     assert hype_final.without_forgotten_splits(cases).empty
+
+
+def test_a_short_that_doubles_is_bought_back():
+    days = pd.bdate_range("2025-01-01", periods=30)
+    measures = pd.DataFrame({"date": days, "open": 10.0, "high": 11.0, "close": 9.0})
+    calm = measures.assign(symbol="CALM")
+    rocket = measures.assign(symbol="ROCKET")
+    rocket.loc[7, ["open", "high"]] = [30.0, 40.0]  # opens at three times the entry price
+    cases = pd.DataFrame({"symbol": ["CALM", "ROCKET"], "date": [days[4]] * 2, "short_20": 0.1})
+    result = hype_longer.paths(pd.concat([calm, rocket]), cases)
+    assert result["short_20_out"].tolist() == [0.1, -2.0]
+    assert result["worst_moment_20"].round(6).tolist() == [0.1, 3.0]
+    assert result["put_pays"].round(6).tolist() == [0.1, 0.1]
