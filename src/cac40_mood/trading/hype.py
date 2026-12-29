@@ -197,7 +197,10 @@ def load_prices() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 def main() -> None:
     shares, fund = load_prices()
-    trades = trades_after_hype(add_measures(shares), fund).dropna()
+    trades = trades_after_hype(add_measures(shares), fund)
+    # A few broken Yahoo rows have a price of zero, which gives infinite returns. They are dropped.
+    complete = np.isfinite(trades.drop(columns=["symbol", "date"]).astype(float)).all(axis=1)
+    dropped, trades = int((~complete).sum()), trades[complete].reset_index(drop=True)
     main_column = f"short_{MAIN_HOLD}"
     rows = [
         {
@@ -241,7 +244,8 @@ def main() -> None:
             markdown_table(pd.DataFrame(rows)),
             f"Shares that rose at least 25% above the entry price within the 5 sessions: "
             f"{100 * (trades['worst_moment'] >= STOP_LOSS).mean():.0f}% of trades. "
-            f"At least 100% above: {100 * (trades['worst_moment'] >= 1).mean():.1f}%.",
+            f"At least 100% above: {100 * (trades['worst_moment'] >= 1).mean():.1f}%. "
+            f"Events dropped for broken prices: {dropped}.",
             "## By period, 5 sessions",
             markdown_table(pd.DataFrame(periods)),
             "## First simple model (price and volume only), judged on 2023 and 2024",
