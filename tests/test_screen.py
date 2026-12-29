@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from cac40_mood.trading import screen
+from cac40_mood.trading import results_day, screen
 
 
 def _prices(days: int = 100, seed: int = 0) -> pd.DataFrame:
@@ -77,3 +77,16 @@ def test_exposure_uses_only_the_past():
 
 def test_holm():
     assert screen.holm([0.01, 0.04, 0.03, 0.5]) == pytest.approx([0.04, 0.09, 0.09, 0.5])
+
+
+def test_title_rule_separates_results_from_votes():
+    titles = pd.Series(
+        [
+            "Résultats annuels 2017",
+            "Chiffre d'affaires du premier trimestre",
+            "Résultat des votes de l'assemblée générale",
+            "Résultat de l'offre publique",
+            "Nouveau contrat au Brésil",
+        ]
+    )
+    assert results_day.about_results(titles).tolist() == [True, True, False, False, False]
