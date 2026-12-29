@@ -89,27 +89,35 @@ def surge_third(cases: pd.DataFrame) -> pd.Series:
     return pd.cut(cases["log_surge"], borders, labels=list(THIRDS))
 
 
+def short_gap(cases: pd.DataFrame, in_group: pd.Series) -> dict[str, float]:
+    """How much more the short earns inside a group of cases than outside it."""
+    group = in_group.astype(float).rename("group")
+    weeks = cases["date"].dt.to_period("W").astype("category").cat.codes
+    fit = sm.OLS(cases[SHORT], sm.add_constant(group)).fit(
+        cov_type="cluster", cov_kwds={"groups": weeks}
+    )
+    return row_from(fit.params["group"], fit.bse["group"], len(cases))
+
+
 def strongest_minus_weakest(cases: pd.DataFrame) -> dict[str, float]:
     """Main number 1: how much more the short earns when the chatter surged most."""
     outer = cases[cases["third"] != "middle"]
-    strongest = (outer["third"] == "strongest surge").astype(float)
-    weeks = outer["date"].dt.to_period("W").astype("category").cat.codes
-    fit = sm.OLS(outer[SHORT], sm.add_constant(strongest.rename("strongest"))).fit(
-        cov_type="cluster", cov_kwds={"groups": weeks}
-    )
-    return row_from(fit.params["strongest"], fit.bse["strongest"], len(outer))
+    return short_gap(outer, outer["third"] == "strongest surge")
 
 
-def ranking_gain(cases: pd.DataFrame) -> dict[str, float]:
-    """Main number 2: correctly ranked pairs with posts minus without, on 2023 and 2024."""
+def ranking_gain(cases: pd.DataFrame, features: tuple[str, ...] = ALL_FEATURES) -> dict[str, float]:
+    """Main number 2: correctly ranked pairs of 2023 and 2024 with the extra features minus without.
+
+    "Without" is the price-and-volume model of `hype.py`, fitted and judged on the same cases.
+    """
     plain = hype.fall_probability(cases)
-    posts = hype.fall_probability(cases, ALL_FEATURES)
+    richer = hype.fall_probability(cases, features)
     late = pd.DataFrame(
         {
             "week": plain["date"].dt.to_period("W").astype(str),
             "fell": plain[SHORT] > 0,
-            "plain": plain["fall_probability"],
-            "posts": posts["fall_probability"],
+            "without": plain["fall_probability"],
+            "with": richer["fall_probability"],
         }
     )
 
@@ -121,13 +129,13 @@ def ranking_gain(cases: pd.DataFrame) -> dict[str, float]:
     gains = []
     for _ in range(REDRAWS):
         drawn = pd.concat([by_week[i] for i in rng.integers(len(by_week), size=len(by_week))])
-        gains.append(quality(drawn, "posts") - quality(drawn, "plain"))
+        gains.append(quality(drawn, "with") - quality(drawn, "without"))
     gains = np.array(gains)
     return {
         "n": len(late),
-        "without_posts": 100 * quality(late, "plain"),
-        "with_posts": 100 * quality(late, "posts"),
-        "gain": 100 * (quality(late, "posts") - quality(late, "plain")),
+        "without": 100 * quality(late, "without"),
+        "with": 100 * quality(late, "with"),
+        "gain": 100 * (quality(late, "with") - quality(late, "without")),
         "ci_low": 100 * np.quantile(gains, 0.025),
         "ci_high": 100 * np.quantile(gains, 0.975),
         "p_value": min(1.0, 2 * min((gains <= 0).mean(), (gains >= 0).mean())),
@@ -176,8 +184,8 @@ def main() -> None:
             f"{first['mean_pct']:+.2f} points "
             f"({first['ci_low_pct']:+.2f} to {first['ci_high_pct']:+.2f}), "
             f"p = {first['p_value']:.3f}, Holm p = {first['holm']:.3f}, {first['n']} cases.\n"
-            f"2. Pairs ranked correctly in 2023 and 2024: {second['with_posts']:.1f}% with posts, "
-            f"{second['without_posts']:.1f}% without. Gain {second['gain']:+.1f} points "
+            f"2. Pairs ranked correctly in 2023 and 2024: {second['with']:.1f}% with posts, "
+            f"{second['without']:.1f}% without. Gain {second['gain']:+.1f} points "
             f"({second['ci_low']:+.1f} to {second['ci_high']:+.1f}), "
             f"p = {second['p_value']:.3f}, Holm p = {second['holm']:.3f}, {second['n']} cases.",
             f"By the rule, the model **{winner} posts** goes into the final test.",

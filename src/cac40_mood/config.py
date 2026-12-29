@@ -44,6 +44,7 @@ class Settings:
     llm_pilot_size: int
     llm_max_doc_tokens: int
     x_spend_cap_usd: float
+    sec_user_agent: str
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
@@ -66,4 +67,5 @@ def load_settings(env_file: Path | None = None) -> Settings:
         llm_pilot_size=int(os.getenv("LLM_PILOT_SIZE", "20")),
         llm_max_doc_tokens=int(os.getenv("LLM_MAX_DOC_TOKENS", "12000")),
         x_spend_cap_usd=float(os.getenv("X_SPEND_CAP_USD", "20")),
+        sec_user_agent=os.getenv("SEC_USER_AGENT", ""),
     )

@@ -27,7 +27,7 @@ from cac40_mood.config import PROJECT_ROOT
 from cac40_mood.trading import hype, hype_posts
 from cac40_mood.trading.backtest import markdown_table
 
-REPORT_PATH: Path = PROJECT_ROOT / "reports" / "13_hype_final.md"
+REPORT_PATH: Path = PROJECT_ROOT / "reports" / "14_hype_final.md"
 TOP_SHARE: float = 1 / 3
 
 

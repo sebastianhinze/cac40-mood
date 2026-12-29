@@ -79,8 +79,9 @@ Effort = focused working days (rough). Each phase ends with: stop, ≤10-bullet 
 
 ## Phase 10: Idea search (simulated only, in progress)
 - Quick checks of many ideas (`trading/screen.py`, `trading/results_day.py`, `trading/wild_ideas.py`), rules committed first.
-- **Focus (DECISIONS #81): shorting hyped US shares** (`trading/us_prices.py`, `trading/hype.py`). Proposed, waiting for
-  my OK: add post counts, one final test on 2025 and 2026, then simulated live trades with real borrowing fees.
+- **Focus (DECISIONS #81): shorting hyped US shares** (`trading/us_prices.py`, `trading/hype.py`). Post counts from X do not
+  help (#89). Next: do new share sales tell which ones fall? Waiting for my OK: the one final test on 2025 and 2026
+  (`trading/hype_final.py`, #88), then simulated live trades with real borrowing fees.
 - Light trials: Thin ice (4 January 2027) and the election trade (9 April 2027, #84). No sign of life: translator's slip and
   vanished sentences (#83).
 - **Done when:** I have picked the ideas worth a proper test, or dropped them all.
