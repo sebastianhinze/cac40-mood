@@ -87,6 +87,7 @@ class Data(NamedTuple):
     wide: pd.DataFrame  # closing prices, one column per firm, including firms that left the index
     index: pd.Series  # CAC 40 closing level
     news: pd.DataFrame
+    opens: pd.DataFrame  # opening prices, same shape as `wide`
 
 
 def as_trades(gross: pd.Series, group: pd.Series | None = None) -> pd.DataFrame:
@@ -171,7 +172,7 @@ def round_level(price: pd.Series) -> pd.Series:
 def magnet_friday(data: Data) -> pd.DataFrame:
     """Options expire on the third Friday. Bet that shares drift to the nearest round price."""
     days = data.days
-    third_friday = (days["date"].dt.dayofweek == 4) & days["date"].dt.day.between(15, 21)
+    third_friday = (days["date"].dt.day_of_week == 4) & days["date"].dt.day.between(15, 21)
     distance = round_level(days["open"]) / days["open"] - 1
     near = distance.abs().between(0.003, 0.015)
     usable = (days["date"] >= SAMPLE_START) & ~days["firm_id"].isin(SPLIT_SINCE_2019)
@@ -236,7 +237,7 @@ def friday_night_dump(data: Data) -> pd.DataFrame:
     """News hidden between Friday's close and Monday. Bet against the share for a week."""
     published = pd.to_datetime(data.news["published_paris"])
     after_close = published - published.dt.normalize() >= pd.Timedelta(hours=17, minutes=30)
-    weekend = (published.dt.dayofweek == 4) & after_close | (published.dt.dayofweek >= 5)
+    weekend = (published.dt.day_of_week == 4) & after_close | (published.dt.day_of_week >= 5)
     hidden = weekend & ~data.news["topic"].isin(RESULTS_TOPICS)
     events = data.news.loc[hidden, ["firm_id", "event_session"]].drop_duplicates()
     days = data.days.assign(from_open=data.days.groupby("firm_id")["after_excess"].shift(1))
@@ -335,6 +336,35 @@ def flag_news_at_open(days: pd.DataFrame, news: pd.DataFrame) -> pd.DataFrame:
     return flagged.assign(news_at_open=flagged["filed_before_open"] | yesterday)
 
 
+def follow_up(data: Data) -> pd.DataFrame:
+    """Extra looks at the two best rows. Chosen AFTER seeing the main table, so weaker evidence."""
+    moves = data.wide.pct_change(fill_method=None)
+    dates = moves.index
+    eve = dates[(dates.month == 12) & (dates.day == 24)]
+    year_end = dates[(dates.month == 12) & (dates.day == 31)]
+    both = eve.union(year_end)
+    to_next_close = buy_low_sell_high(moves, moves.shift(-1), buy_low=True)
+    # Enter at the next open instead: the closing prices are then known, and there is no tax.
+    next_session = (data.wide / data.opens - 1).shift(-1)
+    day_trade = buy_low_sell_high(moves, next_session, buy_low=True)
+    gain = data.wide / data.wide.shift(15) - 1
+    luxury = gain[list(LUXURY)].mean(axis=1) - gain.mean(axis=1)
+    looks = {
+        "Thin ice: 24 December": to_next_close[eve],
+        "Thin ice: 31 December": to_next_close[year_end],
+        "Thin ice: every other day": to_next_close.drop(both),
+        "Thin ice: enter at the next open, leave at its close": day_trade[both],
+        "Same day trade after every other day": day_trade.drop(both),
+        "Luxury: any 15 sessions": luxury.iloc[::15],
+    }
+    rows = []
+    for name, gross in looks.items():
+        kept = gross.dropna()
+        row = summary(kept, pd.Series(kept.index.astype(str), index=kept.index))
+        rows.append({"look": name, **row, "wins_pct": 100 * (kept > 0).mean()})
+    return pd.DataFrame(rows)
+
+
 def load_data() -> Data:
     """Prices to June 2024 and the public announcement table, test period removed."""
     prices = on_index_sessions(drop_test_period(load_raw_prices(LONG_PRICES_DIR), "date"))
@@ -349,7 +379,10 @@ def load_data() -> Data:
     shares = pd.concat([prices[prices["firm_id"] != INDEX_ID], left])
     wide = shares.pivot_table(index="date", columns="firm_id", values="adj_close")
     wide = wide[wide.index.isin(index.index)]
-    return Data(days, wide, index, news[feed_is_observed(news["event_session"])])
+    shares = shares.assign(adj_open=shares["open"] * shares["adj_close"] / shares["close"])
+    opens = shares.pivot_table(index="date", columns="firm_id", values="adj_open")
+    observed_news = news[feed_is_observed(news["event_session"])]
+    return Data(days, wide, index, observed_news, opens.reindex(wide.index))
 
 
 def main() -> None:
@@ -371,6 +404,8 @@ def main() -> None:
             "trade in percent before costs (positive: the idea pointed the right way), `net_pct`\n"
             "the same after costs.",
             markdown_table(table),
+            "## Extra looks, added after seeing the table above",
+            markdown_table(follow_up(data)),
             "## Election thermometer",
             "Rank correlation between the shares' moves on 24 April 2017 (relief) and\n"
             f"10 June 2024 (shock): {rank_correlation:.2f}. A stable France-risk ranking would\n"

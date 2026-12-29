@@ -10,7 +10,7 @@ from cac40_mood.trading import wild_ideas as wild
 def _data(wide: pd.DataFrame | None = None, index: pd.Series | None = None) -> wild.Data:
     empty = pd.DataFrame()
     wide = empty if wide is None else wide
-    return wild.Data(empty, wide, pd.Series(dtype=float) if index is None else index, empty)
+    return wild.Data(empty, wide, pd.Series(dtype=float) if index is None else index, empty, empty)
 
 
 def _index_from_returns(returns: pd.Series) -> pd.Series:

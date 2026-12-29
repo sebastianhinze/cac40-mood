@@ -76,3 +76,7 @@ Effort = focused working days (rough). Each phase ends with: stop, ≤10-bullet 
 - Backtest: buy at the first price available after the news, minus costs, on train and validation (`trading/backtest.py`).
 - Watcher: how late does the official feed show a filing, how much of the move is missed, what is left (`trading/watch.py`).
 - **Done when:** `reports/09_trading_backtest.md` exists and the feed's delay is measured (`reports/09_feed_lag.md`).
+
+## Phase 10: Idea search (simulated only, in progress)
+- Quick checks of many ideas (`trading/screen.py`, `trading/results_day.py`, `trading/wild_ideas.py`), rules committed first.
+- **Done when:** I have picked the ideas worth a proper test, or dropped them all.
