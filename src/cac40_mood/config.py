@@ -32,7 +32,7 @@ PARIS_TZ: str = "Europe/Paris"
 
 @dataclass(frozen=True)
 class Settings:
-    """Everything read from `.env` except the API key (the Anthropic client reads that itself)."""
+    """Everything read from `.env` except the API keys (read only where they are used)."""
 
     sample_start: date
     sample_end: date
@@ -43,6 +43,7 @@ class Settings:
     llm_spend_cap_usd: float
     llm_pilot_size: int
     llm_max_doc_tokens: int
+    x_spend_cap_usd: float
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
@@ -64,4 +65,5 @@ def load_settings(env_file: Path | None = None) -> Settings:
         llm_spend_cap_usd=float(os.getenv("LLM_SPEND_CAP_USD", "30")),
         llm_pilot_size=int(os.getenv("LLM_PILOT_SIZE", "20")),
         llm_max_doc_tokens=int(os.getenv("LLM_MAX_DOC_TOKENS", "12000")),
+        x_spend_cap_usd=float(os.getenv("X_SPEND_CAP_USD", "20")),
     )

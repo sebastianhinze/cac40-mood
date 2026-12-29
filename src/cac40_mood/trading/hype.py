@@ -167,11 +167,11 @@ def describe(returns: pd.Series, dates: pd.Series, costs: float) -> dict[str, fl
     }
 
 
-def fall_probability(trades: pd.DataFrame) -> pd.DataFrame:
+def fall_probability(trades: pd.DataFrame, features: tuple[str, ...] = FEATURES) -> pd.DataFrame:
     """Fit on events before 2023, score the events after. Scaling also comes from the early part."""
     early = trades[trades["date"] < MODEL_SPLIT]
     late = trades[trades["date"] >= MODEL_SPLIT].copy()
-    names = list(FEATURES)
+    names = list(features)
     centre, spread = early[names].mean(), early[names].std()
     fell = (early[f"short_{MAIN_HOLD}"] > 0).astype(float)
     # Extreme values are cut at 3 standard deviations, so one wild event cannot steer the fit.
@@ -182,10 +182,10 @@ def fall_probability(trades: pd.DataFrame) -> pd.DataFrame:
     return late
 
 
-def model_weights(trades: pd.DataFrame) -> pd.DataFrame:
+def model_weights(trades: pd.DataFrame, features: tuple[str, ...] = FEATURES) -> pd.DataFrame:
     """What the model learned from the early events: plus = makes a fall more likely."""
     early = trades[trades["date"] < MODEL_SPLIT]
-    names = list(FEATURES)
+    names = list(features)
     scaled = ((early[names] - early[names].mean()) / early[names].std()).clip(-3, 3)
     weeks = early["date"].dt.to_period("W").astype("category").cat.codes
     fit = sm.Logit((early[f"short_{MAIN_HOLD}"] > 0).astype(float), sm.add_constant(scaled)).fit(
@@ -232,12 +232,23 @@ def load_prices() -> tuple[pd.DataFrame, pd.DataFrame]:
     return shares, pd.DataFrame({"open": fund["Open"] * factor, "close": fund["Adj Close"]})
 
 
+def without_broken_prices(trades: pd.DataFrame) -> pd.DataFrame:
+    """A few broken Yahoo rows have a price of zero, which gives infinite returns. Drop them."""
+    complete = np.isfinite(trades.drop(columns=["symbol", "date"]).astype(float)).all(axis=1)
+    return trades[complete].reset_index(drop=True)
+
+
+def load_trades() -> pd.DataFrame:
+    """The clean list of cases, for the modules that build on this one."""
+    shares, fund = load_prices()
+    return without_broken_prices(trades_after_hype(add_measures(shares), fund))
+
+
 def main() -> None:
     shares, fund = load_prices()
-    trades = trades_after_hype(add_measures(shares), fund)
-    # A few broken Yahoo rows have a price of zero, which gives infinite returns. They are dropped.
-    complete = np.isfinite(trades.drop(columns=["symbol", "date"]).astype(float)).all(axis=1)
-    dropped, trades = int((~complete).sum()), trades[complete].reset_index(drop=True)
+    all_trades = trades_after_hype(add_measures(shares), fund)
+    trades = without_broken_prices(all_trades)
+    dropped = len(all_trades) - len(trades)
     main_column = f"short_{MAIN_HOLD}"
     rows = [
         {
