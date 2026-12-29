@@ -126,6 +126,7 @@ def open_session() -> requests.Session:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--pilot", action="store_true", help="only 20 cases")
+    parser.add_argument("--at-most", type=int, help="stop early: X allows 300 per 15 minutes")
     arguments = parser.parse_args()
     settings = load_settings()
     cases = hype.load_trades()
@@ -143,7 +144,7 @@ def main() -> None:
         flush=True,
     )
     session = open_session()
-    for number, (symbol, day) in enumerate(missing, start=1):
+    for number, (symbol, day) in enumerate(missing[: arguments.at_most], start=1):
         buy_counts(session, log, symbol, day, X_COUNTS_DIR)
         if number % 50 == 0:
             print(f"{number} bought, ${log.total_spent():.2f} spent", flush=True)
