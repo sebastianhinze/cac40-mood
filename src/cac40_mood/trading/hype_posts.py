@@ -77,6 +77,11 @@ def add_posts(trades: pd.DataFrame, folder: Path = X_COUNTS_DIR) -> pd.DataFrame
     return pd.DataFrame(rows)
 
 
+def usable(cases: pd.DataFrame) -> pd.DataFrame:
+    """Without the shares that hardly anybody mentioned under today's ticker."""
+    return cases[cases["week_posts"] >= FEWEST_POSTS].reset_index(drop=True)
+
+
 def surge_third(cases: pd.DataFrame) -> pd.Series:
     """Which third a case belongs to. The borders come from the years before 2023."""
     early = cases.loc[cases["date"] < hype.MODEL_SPLIT, "log_surge"]
@@ -129,6 +134,11 @@ def ranking_gain(cases: pd.DataFrame) -> dict[str, float]:
     }
 
 
+def better_features(cases: pd.DataFrame) -> tuple[str, ...]:
+    """The model that goes into the final test. A tie goes to the simpler one."""
+    return ALL_FEATURES if ranking_gain(cases)["gain"] > 0 else hype.FEATURES
+
+
 def short_table(parts: dict[str, pd.DataFrame]) -> str:
     """The usual columns of the 5-session short for several groups of cases."""
     fee = hype.cost(hype.MAIN_HOLD)
@@ -148,7 +158,7 @@ def most_likely_third(cases: pd.DataFrame, features: tuple[str, ...]) -> pd.Data
 def main() -> None:
     trades = hype.load_trades()
     bought = add_posts(trades)
-    cases = bought[bought["week_posts"] >= FEWEST_POSTS].reset_index(drop=True)
+    cases = usable(bought)
     cases["third"] = surge_third(cases)
     first, second = strongest_minus_weakest(cases), ranking_gain(cases)
     first["holm"], second["holm"] = holm([first["p_value"], second["p_value"]])

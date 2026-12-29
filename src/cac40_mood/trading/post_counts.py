@@ -130,10 +130,11 @@ def open_session() -> requests.Session:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--pilot", action="store_true", help="only 20 cases")
+    parser.add_argument("--final", action="store_true", help="cases of 2025 and 2026")
     parser.add_argument("--at-most", type=int, help="stop early: X allows 300 per 15 minutes")
     arguments = parser.parse_args()
     settings = load_settings()
-    cases = hype.load_trades()
+    cases = hype.load_trades(final=arguments.final)
     if arguments.pilot:
         cases = pick_pilot(cases)
     log = SpendLog(SPEND_LOG_PATH, settings.x_spend_cap_usd)

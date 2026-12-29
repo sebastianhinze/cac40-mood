@@ -29,6 +29,7 @@ those results and do not count as evidence of their own.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -40,6 +41,7 @@ from cac40_mood.trading.backtest import markdown_table
 from cac40_mood.trading.screen import summary
 
 US_PRICES_DIR: Path = RAW_DIR / "us_prices"
+FINAL_PRICES_DIR: Path = RAW_DIR / "us_prices_final"  # 2025 and 2026, only for `hype_final.py`
 REPORT_PATH: Path = PROJECT_ROOT / "reports" / "11_hype_short.md"
 
 RUN_DAYS: int = 5
@@ -54,6 +56,7 @@ STOP_LOSS: float = 0.25
 ROUND_TRIP_COST: float = 0.0050
 BORROW_FEE_PER_YEAR: float = 0.50
 FIRST_EVENT: pd.Timestamp = pd.Timestamp("2019-01-01")
+FIRST_FINAL_EVENT: pd.Timestamp = pd.Timestamp("2025-01-01")
 MODEL_SPLIT: pd.Timestamp = pd.Timestamp("2023-01-01")
 
 FEATURES: tuple[str, ...] = (
@@ -109,13 +112,15 @@ def first_in_a_while(positions: np.ndarray) -> list[int]:
     return kept
 
 
-def trades_after_hype(measures: pd.DataFrame, fund: pd.DataFrame) -> pd.DataFrame:
+def trades_after_hype(
+    measures: pd.DataFrame, fund: pd.DataFrame, first_event: pd.Timestamp = FIRST_EVENT
+) -> pd.DataFrame:
     """One row per event: features, the short's return for each holding period, and the danger."""
     is_hype = (
         (measures["run_up"] >= RUN_UP)
         & (measures["volume_ratio"] >= VOLUME_TIMES)
         & (measures["dollars_now"] >= MIN_DOLLARS_A_DAY)
-        & (measures["date"] >= FIRST_EVENT)
+        & (measures["date"] >= first_event)
     )
     rows = []
     for symbol, share in measures[measures["symbol"].isin(measures.loc[is_hype, "symbol"])].groupby(
@@ -167,19 +172,40 @@ def describe(returns: pd.Series, dates: pd.Series, costs: float) -> dict[str, fl
     }
 
 
+class FallModel(NamedTuple):
+    """A fitted logistic regression and the scaling of the cases it was fitted on."""
+
+    features: tuple[str, ...]
+    centre: pd.Series
+    spread: pd.Series
+    fit: object
+
+
+def scale(cases: pd.DataFrame, centre: pd.Series, spread: pd.Series) -> pd.DataFrame:
+    """Extreme values are cut at 3 standard deviations, so one wild event cannot steer the fit."""
+    scaled = ((cases[list(centre.index)] - centre) / spread).clip(-3, 3)
+    return sm.add_constant(scaled, has_constant="add")
+
+
+def fit_fall_model(cases: pd.DataFrame, features: tuple[str, ...] = FEATURES) -> FallModel:
+    """Learn from past cases how likely it is that the share falls against the fund."""
+    centre, spread = cases[list(features)].mean(), cases[list(features)].std()
+    fell = (cases[f"short_{MAIN_HOLD}"] > 0).astype(float)
+    return FallModel(
+        features, centre, spread, sm.Logit(fell, scale(cases, centre, spread)).fit(disp=0)
+    )
+
+
+def score(model: FallModel, cases: pd.DataFrame) -> pd.Series:
+    """The model's probability of a fall for each case."""
+    return model.fit.predict(scale(cases, model.centre, model.spread))
+
+
 def fall_probability(trades: pd.DataFrame, features: tuple[str, ...] = FEATURES) -> pd.DataFrame:
-    """Fit on events before 2023, score the events after. Scaling also comes from the early part."""
-    early = trades[trades["date"] < MODEL_SPLIT]
+    """Fit on events before 2023, score the events after."""
+    model = fit_fall_model(trades[trades["date"] < MODEL_SPLIT], features)
     late = trades[trades["date"] >= MODEL_SPLIT].copy()
-    names = list(features)
-    centre, spread = early[names].mean(), early[names].std()
-    fell = (early[f"short_{MAIN_HOLD}"] > 0).astype(float)
-    # Extreme values are cut at 3 standard deviations, so one wild event cannot steer the fit.
-    early_x = sm.add_constant(((early[names] - centre) / spread).clip(-3, 3))
-    late_x = sm.add_constant(((late[names] - centre) / spread).clip(-3, 3), has_constant="add")
-    fit = sm.Logit(fell, early_x).fit(disp=0)
-    late["fall_probability"] = fit.predict(late_x)
-    return late
+    return late.assign(fall_probability=score(model, late))
 
 
 def model_weights(trades: pd.DataFrame, features: tuple[str, ...] = FEATURES) -> pd.DataFrame:
@@ -195,12 +221,11 @@ def model_weights(trades: pd.DataFrame, features: tuple[str, ...] = FEATURES) ->
     return table.drop("const").reset_index(names="feature")
 
 
-def follow_up_looks(late: pd.DataFrame) -> pd.DataFrame:
-    """The third the model is most sure about: other holding periods, a stop, and each year."""
-    top = late[late["third"] == "most likely"]
+def follow_up_looks(top: pd.DataFrame) -> pd.DataFrame:
+    """The cases a model is most sure about: other holding periods, a stop, and each year."""
     looks = {f"hold {hold}": (top, f"short_{hold}", hold) for hold in HOLD_DAYS}
     looks["hold 5, stop at 25% loss"] = (top, "short_with_stop", MAIN_HOLD)
-    for year in (2023, 2024):
+    for year in sorted(top["date"].dt.year.unique()):
         looks[f"hold 5, only {year}"] = (top[top["date"].dt.year == year], "short_5", MAIN_HOLD)
     without_best = top.sort_values("short_5").iloc[:-5]
     looks["hold 5, without its 5 best trades"] = (without_best, "short_5", MAIN_HOLD)
@@ -224,10 +249,10 @@ def area_under_curve(score: pd.Series, happened: pd.Series) -> float:
     )
 
 
-def load_prices() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Daily prices of the US shares and of the index fund, both up to December 2024."""
-    shares = pd.concat([pd.read_parquet(path) for path in sorted(US_PRICES_DIR.glob("*.parquet"))])
-    fund = pd.read_csv(US_PRICES_DIR / "IWM.csv", index_col=0, parse_dates=True)
+def load_prices(folder: Path = US_PRICES_DIR) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Daily prices of the US shares and of the index fund. The usual folder ends in 2024."""
+    shares = pd.concat([pd.read_parquet(path) for path in sorted(folder.glob("*.parquet"))])
+    fund = pd.read_csv(folder / "IWM.csv", index_col=0, parse_dates=True)
     factor = fund["Adj Close"] / fund["Close"]
     return shares, pd.DataFrame({"open": fund["Open"] * factor, "close": fund["Adj Close"]})
 
@@ -238,10 +263,11 @@ def without_broken_prices(trades: pd.DataFrame) -> pd.DataFrame:
     return trades[complete].reset_index(drop=True)
 
 
-def load_trades() -> pd.DataFrame:
-    """The clean list of cases, for the modules that build on this one."""
-    shares, fund = load_prices()
-    return without_broken_prices(trades_after_hype(add_measures(shares), fund))
+def load_trades(final: bool = False) -> pd.DataFrame:
+    """The clean list of cases, for the modules that build on this one. `final` = 2025 and 2026."""
+    shares, fund = load_prices(FINAL_PRICES_DIR if final else US_PRICES_DIR)
+    first_event = FIRST_FINAL_EVENT if final else FIRST_EVENT
+    return without_broken_prices(trades_after_hype(add_measures(shares), fund, first_event))
 
 
 def main() -> None:
@@ -308,7 +334,7 @@ def main() -> None:
             markdown_table(pd.DataFrame(thirds)),
             "## Follow-up looks (added after seeing the results above)",
             "The most likely fallers of 2023 and 2024:",
-            markdown_table(follow_up_looks(late)),
+            markdown_table(follow_up_looks(top)),
             f"Of these trades, {100 * (top['worst_moment'] >= STOP_LOSS).mean():.0f}% rose at "
             f"least 25% above the entry price on the way, and "
             f"{100 * (top['worst_moment'] >= 1).mean():.0f}% at least doubled. A borrowing fee of "

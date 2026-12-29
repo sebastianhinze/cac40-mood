@@ -1,34 +1,48 @@
 """Daily prices of US shares for the hype check, from Yahoo Finance.
 
-    uv run python -m cac40_mood.trading.us_prices
+    uv run python -m cac40_mood.trading.us_prices           # 2018 to 2024, for building the model
+    uv run python -m cac40_mood.trading.us_prices --final   # 2025 and 2026, for the one final test
 
 The list of shares is Yahoo's ready-made screen "most shorted stocks". Despite its name it holds
 every US share above 1 dollar with more than 200,000 shares traded a day: 3,787 of them on
 29 December 2026. The list changes every day, so it is saved once and then reused. Batches that
 are already on disk are not downloaded again, so a stopped run can simply be started again.
 
-Prices stop at December 2024 on purpose: 2025 and 2026 are kept for one final test.
+The two periods live in separate folders, so nobody loads the final one by accident.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import time
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import NamedTuple
 
 import pandas as pd
 import yfinance as yf
 from curl_cffi import requests
 
-from cac40_mood.trading.hype import US_PRICES_DIR
+from cac40_mood.trading.hype import FINAL_PRICES_DIR, US_PRICES_DIR
 
 SCREEN_URL: str = "https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved"
 PAGE_SIZE: int = 250
 BATCH_SIZE: int = 120
-FIRST_DAY: str = "2018-09-01"  # leaves 60 "usual" sessions before the first events of 2019
-END: str = "2025-01-01"  # not included
 MIN_SESSIONS: int = 100
 PAUSE_SECONDS: float = 0.5
+
+
+class Period(NamedTuple):
+    """Where the prices of one period go. Four extra months give the "usual" sessions."""
+
+    folder: Path
+    first_day: str
+    end: str  # not included
+
+
+STUDY: Period = Period(US_PRICES_DIR, "2018-09-01", "2025-01-01")
+FINAL: Period = Period(FINAL_PRICES_DIR, "2024-09-01", "2026-12-29")
 
 
 def fetch_share_list() -> dict[str, dict[str, object]]:
@@ -76,12 +90,12 @@ def tidy_share(raw: pd.DataFrame, symbol: str) -> pd.DataFrame:
     )
 
 
-def download_batch(symbols: list[str]) -> pd.DataFrame:
-    """Daily prices of some shares. Shares with too few sessions before 2025 are left out."""
+def download_batch(symbols: list[str], period: Period = STUDY) -> pd.DataFrame:
+    """Daily prices of some shares. Shares with too few sessions in the period are left out."""
     raw = yf.download(
         symbols,
-        start=FIRST_DAY,
-        end=END,
+        start=period.first_day,
+        end=period.end,
         auto_adjust=False,
         group_by="ticker",
         progress=False,
@@ -91,31 +105,40 @@ def download_batch(symbols: list[str]) -> pd.DataFrame:
     return pd.concat([table for table in tables if len(table) >= MIN_SESSIONS], ignore_index=True)
 
 
-def main() -> None:
-    US_PRICES_DIR.mkdir(parents=True, exist_ok=True)
-    list_path = US_PRICES_DIR / "universe.json"
-    if not list_path.exists():
-        list_path.write_text(json.dumps(fetch_share_list()))
+def share_list() -> list[str]:
+    """The saved list of symbols. Both periods use the same one."""
+    path = US_PRICES_DIR / "universe.json"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(fetch_share_list()))
         snapshot = {"snapshot_utc": datetime.now(UTC).isoformat(timespec="seconds")}
         (US_PRICES_DIR / "snapshot.json").write_text(json.dumps(snapshot))
-    symbols = sorted(json.loads(list_path.read_text()))
-    fund_path = US_PRICES_DIR / "IWM.csv"
+    return sorted(json.loads(path.read_text()))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--final", action="store_true", help="2025 and 2026 instead of 2018-2024")
+    period = FINAL if parser.parse_args().final else STUDY
+    symbols = share_list()
+    period.folder.mkdir(parents=True, exist_ok=True)
+    fund_path = period.folder / "IWM.csv"
     if not fund_path.exists():
         yf.download(
             "IWM",
-            start=FIRST_DAY,
-            end=END,
+            start=period.first_day,
+            end=period.end,
             auto_adjust=False,
             progress=False,
             multi_level_index=False,
         ).to_csv(fund_path)
     for start in range(0, len(symbols), BATCH_SIZE):
-        path = US_PRICES_DIR / f"{start:05d}.parquet"
+        path = period.folder / f"{start:05d}.parquet"
         if not path.exists():
-            download_batch(symbols[start : start + BATCH_SIZE]).to_parquet(path)
+            download_batch(symbols[start : start + BATCH_SIZE], period).to_parquet(path)
             print(f"{start + BATCH_SIZE} of {len(symbols)} shares asked for", flush=True)
             time.sleep(PAUSE_SECONDS)
-    print(f"{len(symbols)} shares on the list, prices in {US_PRICES_DIR}")
+    print(f"{len(symbols)} shares on the list, prices in {period.folder}")
 
 
 if __name__ == "__main__":
