@@ -92,6 +92,7 @@ Effort = focused working days (rough). Each phase ends with: stop, ≤10-bullet 
   three weeks before day 180. A short made +5.8% before costs on the listings of November 2018 to 2024, where the idea was
   found, and +2.3% on older listings, about 3% more than other new shares on the same days. A model does not help. The
   borrowing fee is the big unknown. The one final test on 117 trades of 2025 and 2026 is ready and waits for my OK.
+  A second short, European shares on the day after a crash, failed on 2017 to 2026 (`trading/crash_day.py`, #114, #115).
 - Trials with pretend money: half-days (4 and 7 January 2027, `trading/half_day_trial.py`) and the election trade
   (9 April 2027, #84). No sign of life: translator's slip and vanished sentences (#83).
 - **Done when:** I have picked the ideas worth a proper test, or dropped them all.
