@@ -1,0 +1,11 @@
+side,symbol,name,move_pct
+buy,URW.PA,Unibail-Rodamco-Westfield,-1.23
+buy,AC.PA,Accor,-1.18
+buy,SGO.PA,Saint-Gobain,-1.15
+buy,KER.PA,Kering,-1.12
+buy,DG.PA,Vinci,-1.07
+short,TTE.PA,TotalEnergies,0.83
+short,LR.PA,Legrand,0.33
+short,SAN.PA,Sanofi,0.22
+short,HO.PA,Thales,0.21
+short,ORA.PA,Orange,0.09

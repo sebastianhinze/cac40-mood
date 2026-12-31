@@ -1,0 +1,11 @@
+side,symbol,name,move_pct
+buy,AIR.DE,,-0.5
+buy,VNA.DE,,-0.44
+buy,RWE.DE,,-0.33
+buy,G1A.DE,,-0.28
+buy,ENR.DE,,-0.27
+short,SAP.DE,,1.21
+short,LHA.DE,,1.2
+short,CON.DE,,0.92
+short,ADS.DE,,0.82
+short,SIE.DE,,0.79
