@@ -3,6 +3,8 @@
     uv run python -m cac40_mood.trading.us_prices           # 2018 to 2024, for building the model
     uv run python -m cac40_mood.trading.us_prices --final   # 2025 and 2026, for the one final test
 
+`put_prices.py` also asks for the last months up to yesterday (`download_recent`).
+
 The list of shares is Yahoo's ready-made screen "most shorted stocks". Despite its name it holds
 every US share above 1 dollar with more than 200,000 shares traded a day: 3,787 of them on
 29 December 2026. The list changes every day, so it is saved once and then reused. Batches that
@@ -16,7 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -24,6 +26,7 @@ import pandas as pd
 import yfinance as yf
 from curl_cffi import requests
 
+from cac40_mood.config import RAW_DIR
 from cac40_mood.trading.hype import FINAL_PRICES_DIR, US_PRICES_DIR
 
 SCREEN_URL: str = "https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved"
@@ -31,6 +34,8 @@ PAGE_SIZE: int = 250
 BATCH_SIZE: int = 120
 MIN_SESSIONS: int = 100
 PAUSE_SECONDS: float = 0.5
+RECENT_DIR: Path = RAW_DIR / "us_prices_recent"
+RECENT_DAYS: int = 160  # about 110 sessions, enough for the 60 "usual" ones and the jump
 
 
 class Period(NamedTuple):
@@ -116,10 +121,8 @@ def share_list() -> list[str]:
     return sorted(json.loads(path.read_text()))
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--final", action="store_true", help="2025 and 2026 instead of 2018-2024")
-    period = FINAL if parser.parse_args().final else STUDY
+def download(period: Period) -> int:
+    """All shares of the list, batch by batch, and the fund IWM. Returns the number of shares."""
     symbols = share_list()
     period.folder.mkdir(parents=True, exist_ok=True)
     fund_path = period.folder / "IWM.csv"
@@ -138,7 +141,21 @@ def main() -> None:
             download_batch(symbols[start : start + BATCH_SIZE], period).to_parquet(path)
             print(f"{start + BATCH_SIZE} of {len(symbols)} shares asked for", flush=True)
             time.sleep(PAUSE_SECONDS)
-    print(f"{len(symbols)} shares on the list, prices in {period.folder}")
+    return len(symbols)
+
+
+def download_recent(today: date) -> Path:
+    """The last months up to yesterday's close. Each day has its own folder, so nothing is stale."""
+    folder = RECENT_DIR / str(today)
+    download(Period(folder, str(today - timedelta(days=RECENT_DAYS)), str(today)))
+    return folder
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--final", action="store_true", help="2025 and 2026 instead of 2018-2024")
+    period = FINAL if parser.parse_args().final else STUDY
+    print(f"{download(period)} shares on the list, prices in {period.folder}")
 
 
 if __name__ == "__main__":
