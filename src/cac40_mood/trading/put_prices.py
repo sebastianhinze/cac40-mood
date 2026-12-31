@@ -188,20 +188,26 @@ def download_splits(symbols: Iterable[str]) -> None:
     save(SPLITS_PATH, known)
 
 
-def ask_yahoo(symbols: Iterable[str], question: Callable[[str], object], path: Path) -> dict:
-    """The same question about every share, saved after every 25 answers.
+def check_yahoo() -> None:
+    """Stop if Yahoo has had enough. It then returns empty lists, which look like "no options".
 
-    When Yahoo has had enough it returns empty lists, which would look like "no options". The fund
-    IWM always has options, so the last 25 answers are only kept if IWM still gets a real answer.
+    The fund IWM always has options, so an empty answer for IWM gives it away.
     """
+    if not yf.Ticker("IWM").options:
+        raise RuntimeError("Yahoo has stopped answering. Wait a while, then start again.")
+
+
+def ask_yahoo(symbols: Iterable[str], question: Callable[[str], object], path: Path) -> dict:
+    """The same question about every share. Every 25 answers are checked, then saved."""
     known = load(path)
     todo = sorted(set(symbols) - set(known))
+    if todo:
+        check_yahoo()
     for start in range(0, len(todo), SHARES_PER_CHECK):
         for symbol in todo[start : start + SHARES_PER_CHECK]:
             known[symbol] = question(symbol)
             time.sleep(PAUSE_SECONDS)
-        if not yf.Ticker("IWM").options:
-            raise RuntimeError("Yahoo has stopped answering. Wait a while, then start again.")
+        check_yahoo()
         save(path, known)
     return known
 
