@@ -21,11 +21,12 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import requests
 import yfinance as yf
@@ -60,8 +61,10 @@ WANTED_DAYS: int = 28  # 20 sessions
 FIRST_EXPIRY: int = 14
 LAST_EXPIRY: int = 50
 PAUSE_SECONDS: float = 0.25
+SHARES_PER_CHECK: int = 25
 
-# Shares that are "warm" today: a weaker version of the hype rule, to see enough prices.
+# Shares that are "warm" now: a weaker version of the hype rule, to see enough prices.
+WARM_CLOSES: int = 5
 WARM_RUN_UP: float = 0.15
 WARM_VOLUME_TIMES: float = 2.0
 WARM_DOLLARS_A_DAY: float = 5e6
@@ -185,15 +188,21 @@ def download_splits(symbols: Iterable[str]) -> None:
     save(SPLITS_PATH, known)
 
 
-def download_with_options(symbols: Iterable[str]) -> dict[str, bool]:
-    """Which shares have listed options today? One question per share."""
-    known = load(OPTIONS_PATH)
-    for number, symbol in enumerate(sorted(set(symbols) - set(known))):
-        known[symbol] = bool(yf.Ticker(symbol).options)
-        if number % 50 == 0:
-            save(OPTIONS_PATH, known)
-        time.sleep(PAUSE_SECONDS)
-    save(OPTIONS_PATH, known)
+def ask_yahoo(symbols: Iterable[str], question: Callable[[str], object], path: Path) -> dict:
+    """The same question about every share, saved after every 25 answers.
+
+    When Yahoo has had enough it returns empty lists, which would look like "no options". The fund
+    IWM always has options, so the last 25 answers are only kept if IWM still gets a real answer.
+    """
+    known = load(path)
+    todo = sorted(set(symbols) - set(known))
+    for start in range(0, len(todo), SHARES_PER_CHECK):
+        for symbol in todo[start : start + SHARES_PER_CHECK]:
+            known[symbol] = question(symbol)
+            time.sleep(PAUSE_SECONDS)
+        if not yf.Ticker("IWM").options:
+            raise RuntimeError("Yahoo has stopped answering. Wait a while, then start again.")
+        save(path, known)
     return known
 
 
@@ -207,14 +216,19 @@ def one_per_expiry(rows: list[dict[str, object]], price: float, day: date) -> pd
 
 
 def warm_shares(measures: pd.DataFrame) -> pd.DataFrame:
-    """The shares that are up on heavy trading at the last close, with their features."""
-    last = measures[measures["date"] == measures["date"].max()]
+    """The shares that were up on heavy trading at one of the last five closes.
+
+    One line per share, with its features at the latest such close.
+    """
+    last_days = np.sort(measures["date"].unique())[-WARM_CLOSES:]
+    last = measures[measures["date"].isin(last_days)]
     is_warm = (
         (last["run_up"] >= WARM_RUN_UP)
         & (last["volume_ratio"] >= WARM_VOLUME_TIMES)
         & (last["dollars_now"] >= WARM_DOLLARS_A_DAY)
     )
-    return last[is_warm].reset_index(drop=True)
+    warm = last[is_warm].sort_values("date").drop_duplicates("symbol", keep="last")
+    return warm.sort_values("symbol").reset_index(drop=True)
 
 
 def todays_puts(symbol: str, today: date) -> dict[str, object]:
@@ -250,18 +264,17 @@ def main() -> None:
         download_splits(cases.loc[covered, "symbol"])
         download_old(cases[covered], sessions[0].union(sessions[1]))
     if chosen.options:
-        known = download_with_options(cases.loc[cases["date"] >= hype.MODEL_SPLIT, "symbol"])
+        late = cases.loc[cases["date"] >= hype.MODEL_SPLIT, "symbol"]
+        known = ask_yahoo(late, lambda symbol: bool(yf.Ticker(symbol).options), OPTIONS_PATH)
         print(f"{sum(known.values())} of {len(known)} shares have options today")
     if chosen.today:
         today = datetime.now(UTC).date()
         shares, _ = hype.load_prices(download_recent(today))
         warm = warm_shares(hype.add_measures(shares))
-        quotes = {}
-        for symbol in warm["symbol"]:
-            quotes[symbol] = todays_puts(symbol, today)
-            time.sleep(PAUSE_SECONDS)
-        save(PUTS_DIR / f"today_{today}.json", quotes)
+        PUTS_DIR.mkdir(parents=True, exist_ok=True)
         warm.to_parquet(PUTS_DIR / f"warm_{today}.parquet")
+        path = PUTS_DIR / f"today_{today}.json"
+        quotes = ask_yahoo(warm["symbol"], lambda symbol: todays_puts(symbol, today), path)
         with_puts = sum(bool(answer["rows"]) for answer in quotes.values())
         print(f"{len(warm)} warm shares, {with_puts} of them with puts")
 

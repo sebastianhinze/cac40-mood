@@ -23,8 +23,10 @@ Rules, committed before any price was compared:
   follows from three things known at the time: how wild the share was before the jump, the size of
   the jump, and the money traded. The fit works on logarithms, so it is about percent changes;
 - 3. the level: the picks are mostly small shares, whose puts may cost more. So the rule is
-  multiplied by one number that makes it right on average for today's prices of all "warm" shares
-  (up 15% in 5 sessions on twice the usual trading, 5 million dollars a day), large and small;
+  multiplied by one number that makes it right on average for today's prices of all "warm" shares,
+  large and small. Warm = up 15% in 5 sessions on twice the usual trading, with 5 million dollars
+  traded a day, at one of the last five closes (first I wanted only the last close, but that
+  leaves 21 shares; changed before any price was seen);
 - a price counts only if there is a real market for it: the bid is at least half the ask, and the
   strike is within 15% of the share price;
 - the main number: payout minus estimated price, in percent of the share price, average over the

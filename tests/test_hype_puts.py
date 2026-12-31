@@ -119,3 +119,31 @@ def test_answers_are_kept_and_not_asked_for_twice(monkeypatch, tmp_path):
     assert len(asked) == 1
     assert "date='2025-01-03'" in asked[0] and "BETWEEN '2025-01-17' AND '2025-02-22'" in asked[0]
     assert list(json.loads((tmp_path / "old.json").read_text())) == ["ABC 2025-01-03"]
+
+
+def test_warm_shares_of_the_last_five_closes():
+    days = pd.bdate_range("2026-12-14", periods=8)
+    calm = pd.DataFrame({"date": days, "run_up": 0.0, "volume_ratio": 1.0, "dollars_now": 9e6})
+    hot = calm.assign(run_up=0.4, volume_ratio=5.0)
+    twice = calm.copy()
+    twice.loc[[4, 6], ["run_up", "volume_ratio"]] = [[0.2, 3.0], [0.3, 3.0]]
+    too_old = calm.copy()
+    too_old.loc[2, ["run_up", "volume_ratio"]] = [0.9, 9.0]
+    shares = {"CALM": calm, "OLD": too_old, "TWICE": twice, "HOT": hot}
+    measures = pd.concat([share.assign(symbol=name) for name, share in shares.items()])
+    warm = put_prices.warm_shares(measures)
+    assert warm["symbol"].tolist() == ["HOT", "TWICE"]
+    assert warm["date"].tolist() == [days[7], days[6]]
+
+
+def test_empty_answers_of_a_tired_yahoo_are_not_kept(monkeypatch, tmp_path):
+    class Ticker:
+        def __init__(self, symbol):
+            self.options = ()
+
+    monkeypatch.setattr(put_prices.yf, "Ticker", Ticker)
+    monkeypatch.setattr(put_prices, "PAUSE_SECONDS", 0)
+    path = tmp_path / "with_options.json"
+    with pytest.raises(RuntimeError, match="stopped answering"):
+        put_prices.ask_yahoo(["ABC"], lambda symbol: False, path)
+    assert not path.exists()
