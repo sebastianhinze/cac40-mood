@@ -109,13 +109,18 @@ def short_trade(share: pd.DataFrame, fund: pd.DataFrame, entry_day: int) -> dict
         return None  # too young, or the prices stop inside the window
     before = share.iloc[entry - USUAL_SESSIONS : entry]
     start, end = share.iloc[entry], share.iloc[after - 1]
+    first, last = before.iloc[0], before.iloc[-1]
     fund_return = fund["close"].get(end["date"], np.nan) / fund["open"].get(start["date"], np.nan)
+    fund_month = fund["close"].get(last["date"], np.nan) / fund["close"].get(first["date"], np.nan)
     return {
         "date": start["date"],
         "short": (fund_return - 1) - (end["close"] / start["open"] - 1),
         "highest": share["high"].iloc[entry:after].max() / start["open"] - 1,
+        # Known on the evening before the trade. The last two are only used by `lockup_model.py`.
         "dollars": (before["traded_close"] * before["volume"]).median(),
         "swing": np.log(before["close"]).diff().std(),
+        "since_listing": last["close"] / share["close"].iloc[0] - 1,
+        "month": last["close"] / first["close"] / fund_month - 1,
     }
 
 
