@@ -3,6 +3,8 @@
     uv run python -m cac40_mood.trading.lockup --download   # filing lists and prices, older years
     uv run python -m cac40_mood.trading.lockup
 
+The one final test on 2025 and 2026 is in `lockup_final.py`.
+
 When a company goes public, its founders, staff and early owners promise not to sell for a while,
 nearly always 180 days. The date follows from the prospectus, so everybody knows it half a year
 ahead. My idea: others sell before the insiders can, so the share falls in the weeks before.
@@ -145,6 +147,12 @@ def main_window(trades: pd.DataFrame) -> pd.DataFrame:
     return trade.assign(usual=trade["symbol"].map(usual))
 
 
+def offering_trades(sample: tuple[pd.DataFrame, set[str]]) -> pd.DataFrame:
+    """The trades of one sample, with new row numbers."""
+    trades, offerings = sample
+    return main_window(trades[trades["symbol"].isin(offerings)]).reset_index(drop=True)
+
+
 def describe(returns: pd.Series, dates: pd.Series) -> dict[str, float]:
     """Mean with its interval. Trades that start in the same week count as related."""
     return summary(returns, dates.dt.strftime("%G-%V"))
@@ -220,39 +228,44 @@ def first_days(shares: pd.DataFrame) -> pd.Series:
     return shares.groupby("symbol")["date"].min()
 
 
+def new_shares(
+    shares: pd.DataFrame, fund: pd.DataFrame, first: pd.Timestamp, last: pd.Timestamp
+) -> tuple[pd.DataFrame, set[str]]:
+    """Trades of all shares listed from `first` to `last`, and which of them had an offering."""
+    listed = first_days(shares)
+    listed = listed[listed.between(first, last)]
+    papers = prospectus_days(range(first.year, last.year + 1), list(listed.index))
+    trades = all_trades(shares[shares["symbol"].isin(listed.index)], fund)
+    return trades, had_offering(papers, listed)
+
+
 def study_sample() -> tuple[pd.DataFrame, set[str]]:
     """Listings from November 2018 to 2024, where the idea was found."""
-    shares, fund = load_prices()
-    listed = first_days(shares)
-    listed = listed[listed >= FIRST_STUDY_LISTING]
-    papers = prospectus_days(range(2018, 2025), list(listed.index))
-    return all_trades(shares[shares["symbol"].isin(listed.index)], fund), had_offering(
-        papers, listed
-    )
+    return new_shares(*load_prices(), FIRST_STUDY_LISTING, pd.Timestamp("2024-12-31"))
 
 
 def older_sample() -> tuple[pd.DataFrame, set[str]]:
     """Listings from July 2000 to October 2018, for the check."""
-    shares, fund = load_prices(OLDER.folder)
-    listed = first_days(shares)
-    listed = listed[(listed >= FIRST_OLDER_LISTING) & (listed < FIRST_STUDY_LISTING)]
-    papers = prospectus_days(range(2000, 2019), list(listed.index))
-    return all_trades(shares[shares["symbol"].isin(listed.index)], fund), had_offering(
-        papers, listed
-    )
+    day_before = FIRST_STUDY_LISTING - pd.Timedelta(days=1)
+    return new_shares(*load_prices(OLDER.folder), FIRST_OLDER_LISTING, day_before)
 
 
-def download_older() -> None:
-    """The SEC's lists of 2000 to 2017, and prices of the shares that traded before the study."""
+def download_lists(years: range) -> None:
+    """The SEC's quarterly lists of all filings. Lists on disk are not downloaded again."""
     settings = load_settings()
     if not settings.sec_user_agent:
         raise SystemExit("Set SEC_USER_AGENT in .env first. The SEC wants a contact email.")
     session = PoliteSession(settings.sec_user_agent, settings.http_min_seconds_between_requests)
-    for year in range(2000, 2018):
+    for year in years:
         for quarter in (1, 2, 3, 4):
             url = LIST_URL.format(year=year, quarter=quarter)
             fetch(session, url, SEC_DIR / f"{year}_Q{quarter}.gz")
         print(f"filing lists of {year} are here", flush=True)
+
+
+def download_older() -> None:
+    """The SEC's lists of 2000 to 2017, and prices of the shares that traded before the study."""
+    download_lists(range(2000, 2018))
     save_fund(OLDER)
     listed = first_days(load_prices()[0])
     symbols = sorted(listed[listed < FIRST_STUDY_LISTING].index)
@@ -266,7 +279,6 @@ def download_older() -> None:
 
 def report(study: tuple[pd.DataFrame, set[str]], older: tuple[pd.DataFrame, set[str]]) -> str:
     """The check first, then the details of both samples."""
-    older_trade = main_window(older[0][older[0]["symbol"].isin(older[1])])
     return "\n".join(
         [
             "# Short new shares before their insiders may sell",
@@ -276,7 +288,7 @@ def report(study: tuple[pd.DataFrame, set[str]], older: tuple[pd.DataFrame, set[
             "",
             "## The check: listings from July 2000 to October 2018",
             "",
-            markdown_table(main_numbers(older_trade)),
+            markdown_table(main_numbers(offering_trades(older))),
             "",
             markdown_table(details(*older)),
             "",

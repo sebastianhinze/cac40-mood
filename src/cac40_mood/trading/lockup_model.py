@@ -34,7 +34,7 @@ import statsmodels.api as sm
 
 from cac40_mood.config import PROJECT_ROOT
 from cac40_mood.trading.backtest import markdown_table
-from cac40_mood.trading.lockup import detail_row, main_window, older_sample, study_sample
+from cac40_mood.trading.lockup import detail_row, offering_trades, older_sample, study_sample
 
 REPORT_PATH: Path = PROJECT_ROOT / "reports" / "24_lockup_model.md"
 FEATURES: list[str] = ["since_listing", "month", "swing", "dollars"]
@@ -96,12 +96,6 @@ def weights(model: sm.regression.linear_model.RegressionResults) -> pd.DataFrame
             "p_value": model.pvalues.to_numpy(),
         }
     )
-
-
-def offering_trades(sample: tuple[pd.DataFrame, set[str]]) -> pd.DataFrame:
-    """The trades of `lockup.py` in one sample."""
-    trades, offerings = sample
-    return main_window(trades[trades["symbol"].isin(offerings)]).reset_index(drop=True)
 
 
 def main() -> None:

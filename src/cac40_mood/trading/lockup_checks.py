@@ -2,15 +2,18 @@
 
     uv run python -m cac40_mood.trading.lockup_checks
 
-Follow-up look, added after the results of `lockup.py` were seen. Many companies went public in
-2020 and 2021, and new shares crashed together soon after. A short in any of them would have made
-money then. So here every day compares the shares in their last three weeks before day 180 with
-the other new shares on the SAME day. "Other" means day 54 to 347 without the windows right before
-and right after. The same two filters apply each day, with what was known the evening before: 5
-million dollars traded a day, and a usual daily swing of at least 1%.
+Follow-up looks, added after the results of `lockup.py` were seen.
 
-The result is given per trade of 15 sessions, which is three weeks. Days in the same month count as
-related, because the same shares are in their window for three weeks.
+1. Other new shares on the same day. Many companies went public in 2020 and 2021, and new shares
+   crashed together soon after. A short in any of them would have made money then. So here every
+   day compares the shares in their last three weeks before day 180 with the other new shares on
+   the SAME day. "Other" means day 54 to 347 without the windows right before and right after. The
+   result is given per trade of 15 sessions, which is three weeks.
+2. The same trade at other ages. `lockup.py` compares each share with its own other windows, but
+   the filter on money traded is applied on day 159, so the earlier windows know a little about
+   the future. Here every window applies the filters on its own first day.
+
+Trades and days in the same month count as related, because a trade lasts three weeks.
 """
 
 from __future__ import annotations
@@ -82,36 +85,67 @@ def same_day_gap(days: pd.DataFrame) -> dict[str, float]:
     }
 
 
-def sample_days(older: bool) -> pd.DataFrame:
-    """Share-days of the offerings in one of the two samples of `lockup.py`."""
-    shares, fund = load_prices(lockup.OLDER.folder) if older else load_prices()
-    listed = lockup.first_days(shares)
-    if older:
-        listed = listed[
-            (listed >= lockup.FIRST_OLDER_LISTING) & (listed < lockup.FIRST_STUDY_LISTING)
-        ]
-    else:
-        listed = listed[listed >= lockup.FIRST_STUDY_LISTING]
-    years = range(2000, 2019) if older else range(2018, 2025)
-    offerings = lockup.had_offering(lockup.prospectus_days(years, list(listed.index)), listed)
-    return share_days(shares[shares["symbol"].isin(offerings)], fund)
+def other_ages_gap(sample: tuple[pd.DataFrame, set[str]]) -> dict[str, float]:
+    """How much more the short makes in the window than at other ages, filters known each time."""
+    trades, offerings = sample
+    kept = trades[
+        trades["symbol"].isin(offerings)
+        & ~trades["entry_day"].isin(lockup.NEIGHBOURS)
+        & (trades["dollars"] >= lockup.MIN_DOLLARS_A_DAY)
+        & (trades["swing"] >= lockup.MIN_DAILY_SWING)
+    ]
+    inside = (kept["entry_day"] == lockup.ENTRY_DAY).astype(float).rename("inside")
+    months = pd.factorize(kept["date"].dt.strftime("%Y-%m"))[0]
+    fit = sm.OLS(kept["short"], sm.add_constant(inside)).fit(
+        cov_type="cluster", cov_kwds={"groups": months}
+    )
+    low, high = fit.conf_int().loc["inside"]
+    return {
+        "trades": int(inside.sum()),
+        "trades_at_other_ages": int((inside == 0).sum()),
+        "short_at_other_ages_pct": 100 * fit.params["const"],
+        "more_in_window_pct": 100 * fit.params["inside"],
+        "ci_low_pct": 100 * low,
+        "ci_high_pct": 100 * high,
+        "p_value": fit.pvalues["inside"],
+    }
+
+
+def both_samples() -> dict[str, tuple[tuple, tuple]]:
+    """Prices and listing dates of the two samples of `lockup.py`."""
+    day_before = lockup.FIRST_STUDY_LISTING - pd.Timedelta(days=1)
+    return {
+        "July 2000 to October 2018": (
+            load_prices(lockup.OLDER.folder),
+            (lockup.FIRST_OLDER_LISTING, day_before),
+        ),
+        "November 2018 to 2024": (
+            load_prices(),
+            (lockup.FIRST_STUDY_LISTING, pd.Timestamp("2024-12-31")),
+        ),
+    }
 
 
 def main() -> None:
-    table = pd.DataFrame(
-        [
-            {"listings": "July 2000 to October 2018", **same_day_gap(sample_days(older=True))},
-            {"listings": "November 2018 to 2024", **same_day_gap(sample_days(older=False))},
-        ]
-    )
+    same_day, other_ages = [], []
+    for name, ((shares, fund), listed) in both_samples().items():
+        sample = lockup.new_shares(shares, fund, *listed)
+        days = share_days(shares[shares["symbol"].isin(sample[1])], fund)
+        same_day.append({"listings": name, **same_day_gap(days)})
+        other_ages.append({"listings": name, **other_ages_gap(sample)})
     text = "\n".join(
         [
-            "# New shares before day 180 against other new shares on the same day",
+            "# Do new shares fall before day 180, or did all new shares fall at that time?",
             "",
-            "Follow-up look: `src/cac40_mood/trading/lockup_checks.py`. What a short makes more",
-            "than a short in other new shares on the same days, per three weeks, before costs.",
+            "Follow-up looks: `src/cac40_mood/trading/lockup_checks.py`. Shorts, before costs.",
             "",
-            markdown_table(table),
+            "## Against other new shares on the same days, per three weeks",
+            "",
+            markdown_table(pd.DataFrame(same_day)),
+            "",
+            "## Against the same trade at other ages",
+            "",
+            markdown_table(pd.DataFrame(other_ages)),
             "",
         ]
     )

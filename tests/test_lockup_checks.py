@@ -59,3 +59,21 @@ def test_filters_use_the_evening_before():
     before = lockup_checks.share_days(one, fund).set_index("date")
     after = lockup_checks.share_days(louder, fund).set_index("date")
     assert before.loc[day, "dollars"] == after.loc[day, "dollars"]
+
+
+def test_other_ages_apply_the_filter_on_their_own_first_day():
+    trades = pd.DataFrame(
+        {
+            "symbol": "A",
+            "entry_day": [54, 96, 138, 159, 201, 222],
+            "date": pd.date_range("2015-01-05", periods=6, freq="MS"),
+            "short": [0.02, 0.50, 0.50, 0.10, 0.01, 0.03],
+            "dollars": [9e6, 1e6, 9e6, 9e6, 9e6, 9e6],
+            "swing": 0.03,
+        }
+    )
+    result = lockup_checks.other_ages_gap((trades, {"A"}))
+    # Day 96 was too small at the time, and day 138 is a neighbour. Both must not count.
+    assert result["trades_at_other_ages"] == 3
+    assert np.isclose(result["short_at_other_ages_pct"], 2.0)
+    assert np.isclose(result["more_in_window_pct"], 8.0)
