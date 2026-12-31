@@ -13,8 +13,9 @@ every week.
 Rules, committed before any of these prices was downloaded:
 - the trade is the same: among the 40 shares that were traded most in the 60 sessions before, buy
   the short day's five biggest fallers and short its five biggest risers at the next opening, and
-  close both that evening. The list of each exchange holds its 250 largest shares of today, and
-  the 1,000 largest in Frankfurt, where many foreign shares are listed;
+  close both that evening. The list of each exchange holds its 250 largest shares of today, but
+  in Frankfurt Apple and other foreign giants fill that list, so it is a written list of the
+  members of the DAX and the MDAX there;
 - shares whose next opening price is just the last close repeated are left out, because nobody
   could have traded there. This matters more on small exchanges;
 - the calendars come from the rules of the exchanges. They are checked against the money traded,
@@ -63,7 +64,7 @@ from cac40_mood.trading.wild_ideas import CHINESE_NEW_YEAR
 
 WORLD_DIR: Path = HALF_DAYS_DIR / "world"
 REPORT_PATH: Path = PROJECT_ROOT / "reports" / "20_half_days_world.md"
-SHARES_PER_PAGE: int = 250
+SHARES_PER_EXCHANGE: int = 250
 TEL_AVIV_FIRST_FRIDAY: str = "2026-01-09"
 LAST_DAY: str = "2026-12-31"
 
@@ -93,6 +94,18 @@ DIWALI: tuple[str, ...] = (
     "2012-11-13", "2013-11-03", "2014-10-23", "2015-11-11", "2016-10-30", "2017-10-19",
     "2018-11-07", "2019-10-27", "2020-11-14", "2021-11-04", "2022-10-24", "2023-11-12",
     "2024-11-01", "2025-10-21", "2026-11-08",
+)  # fmt: skip
+
+FRANKFURT_SHARES: tuple[str, ...] = (
+    "SAP.DE", "SIE.DE", "ALV.DE", "DTE.DE", "AIR.DE", "MUV2.DE", "MBG.DE", "BMW.DE", "VOW3.DE",
+    "SHL.DE", "MRK.DE", "BAS.DE", "DBK.DE", "DB1.DE", "IFX.DE", "EOAN.DE", "RWE.DE", "HEN3.DE",
+    "DHL.DE", "ADS.DE", "HNR1.DE", "CBK.DE", "BEI.DE", "P911.DE", "DTG.DE", "RHM.DE", "ENR.DE",
+    "BAYN.DE", "HEI.DE", "FRE.DE", "FME.DE", "QIA.DE", "SY1.DE", "MTX.DE", "VNA.DE", "ZAL.DE",
+    "CON.DE", "BNR.DE", "PAH3.DE", "SRT3.DE", "G1A.DE", "HOT.DE", "LHA.DE", "TKA.DE", "PUM.DE",
+    "EVK.DE", "LEG.DE", "NDX1.DE", "KGX.DE", "1COV.DE", "SDF.DE", "LXS.DE", "WCH.DE", "AFX.DE",
+    "EVT.DE", "FRA.DE", "BOSS.DE", "TLX.DE", "NEM.DE", "JEN.DE", "AIXA.DE", "KBX.DE", "RAA.DE",
+    "SAX.DE", "GXI.DE", "HFG.DE", "TEG.DE", "AT1.DE", "DHER.DE", "TUI1.DE", "SZG.DE", "NDA.DE",
+    "HAG.DE", "R3NK.DE", "8TRA.DE", "DEZ.DE", "KCO.DE", "AG1.DE", "BC8.DE", "FNTN.DE", "UTDI.DE",
 )  # fmt: skip
 
 
@@ -169,7 +182,7 @@ class Exchange(NamedTuple):
     region: str
     code: str
     short_days: Callable[[range], Days]
-    pages: int = 1  # of 250 shares
+    symbols: tuple[str, ...] = ()  # instead of Yahoo's list
 
 
 EXCHANGES: dict[str, Exchange] = {
@@ -185,8 +198,7 @@ EXCHANGES: dict[str, Exchange] = {
     "Istanbul": Exchange("tr", "IST", istanbul),
     "Johannesburg": Exchange("za", "JNB", december_half_days),
     "Oslo": Exchange("no", "OSL", oslo),
-    # Yahoo lists Apple and other foreign giants there first, so one page would miss German firms.
-    "Frankfurt": Exchange("de", "GER", frankfurt, pages=4),
+    "Frankfurt": Exchange("de", "GER", frankfurt, symbols=FRANKFURT_SHARES),
     "Madrid": Exchange("es", "MCE", december_half_days),
     "Brussels": Exchange("be", "BRU", december_half_days),
     "Lisbon": Exchange("pt", "LIS", december_half_days),
@@ -194,11 +206,8 @@ EXCHANGES: dict[str, Exchange] = {
 }
 
 
-def save_list(name: str, exchange: Exchange) -> None:
-    """The exchange's largest shares on Yahoo's list, with the time of the snapshot."""
-    path = WORLD_DIR / f"{name}.json"
-    if path.exists():
-        return
+def largest_shares(exchange: Exchange) -> dict[str, str]:
+    """{symbol: name} of the exchange's 250 largest shares on Yahoo's list."""
     query = yf.EquityQuery(
         "and",
         [
@@ -207,18 +216,19 @@ def save_list(name: str, exchange: Exchange) -> None:
             yf.EquityQuery("gt", ["intradaymarketcap", 0]),
         ],
     )
-    shares: dict[str, str] = {}
-    for page_number in range(exchange.pages):
-        page = yf.screen(
-            query,
-            size=SHARES_PER_PAGE,
-            offset=page_number * SHARES_PER_PAGE,
-            sortField="intradaymarketcap",
-        )
-        shares |= {quote["symbol"]: quote.get("shortName", "") for quote in page["quotes"]}
+    page = yf.screen(query, size=SHARES_PER_EXCHANGE, sortField="intradaymarketcap")
+    return {quote["symbol"]: quote.get("shortName", "") for quote in page["quotes"]}
+
+
+def save_list(name: str, exchange: Exchange) -> None:
+    """The shares that can take part, with the time of the snapshot."""
+    path = WORLD_DIR / f"{name}.json"
+    if path.exists():
+        return
+    shares = {symbol: "" for symbol in exchange.symbols} or largest_shares(exchange)
     snapshot = datetime.now(UTC).isoformat(timespec="seconds")
     path.write_text(json.dumps({"snapshot_utc": snapshot, "shares": shares}))
-    print(f"{name}: {len(shares)} of {page['total']} shares")
+    print(f"{name}: {len(shares)} shares")
 
 
 def save_prices(name: str) -> None:
