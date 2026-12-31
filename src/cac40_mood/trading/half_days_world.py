@@ -13,7 +13,8 @@ every week.
 Rules, committed before any of these prices was downloaded:
 - the trade is the same: among the 40 shares that were traded most in the 60 sessions before, buy
   the short day's five biggest fallers and short its five biggest risers at the next opening, and
-  close both that evening. The list of each exchange holds its 250 largest shares of today;
+  close both that evening. The list of each exchange holds its 250 largest shares of today, and
+  the 1,000 largest in Frankfurt, where many foreign shares are listed;
 - shares whose next opening price is just the last close repeated are left out, because nobody
   could have traded there. This matters more on small exchanges;
 - the calendars come from the rules of the exchanges. They are checked against the money traded,
@@ -62,7 +63,7 @@ from cac40_mood.trading.wild_ideas import CHINESE_NEW_YEAR
 
 WORLD_DIR: Path = HALF_DAYS_DIR / "world"
 REPORT_PATH: Path = PROJECT_ROOT / "reports" / "20_half_days_world.md"
-SHARES_PER_EXCHANGE: int = 250
+SHARES_PER_PAGE: int = 250
 TEL_AVIV_FIRST_FRIDAY: str = "2026-01-09"
 LAST_DAY: str = "2026-12-31"
 
@@ -168,6 +169,7 @@ class Exchange(NamedTuple):
     region: str
     code: str
     short_days: Callable[[range], Days]
+    pages: int = 1  # of 250 shares
 
 
 EXCHANGES: dict[str, Exchange] = {
@@ -183,7 +185,8 @@ EXCHANGES: dict[str, Exchange] = {
     "Istanbul": Exchange("tr", "IST", istanbul),
     "Johannesburg": Exchange("za", "JNB", december_half_days),
     "Oslo": Exchange("no", "OSL", oslo),
-    "Frankfurt": Exchange("de", "GER", frankfurt),
+    # Yahoo lists Apple and other foreign giants there first, so one page would miss German firms.
+    "Frankfurt": Exchange("de", "GER", frankfurt, pages=4),
     "Madrid": Exchange("es", "MCE", december_half_days),
     "Brussels": Exchange("be", "BRU", december_half_days),
     "Lisbon": Exchange("pt", "LIS", december_half_days),
@@ -204,8 +207,15 @@ def save_list(name: str, exchange: Exchange) -> None:
             yf.EquityQuery("gt", ["intradaymarketcap", 0]),
         ],
     )
-    page = yf.screen(query, size=SHARES_PER_EXCHANGE, sortField="intradaymarketcap")
-    shares = {quote["symbol"]: quote.get("shortName", "") for quote in page["quotes"]}
+    shares: dict[str, str] = {}
+    for page_number in range(exchange.pages):
+        page = yf.screen(
+            query,
+            size=SHARES_PER_PAGE,
+            offset=page_number * SHARES_PER_PAGE,
+            sortField="intradaymarketcap",
+        )
+        shares |= {quote["symbol"]: quote.get("shortName", "") for quote in page["quotes"]}
     snapshot = datetime.now(UTC).isoformat(timespec="seconds")
     path.write_text(json.dumps({"snapshot_utc": snapshot, "shares": shares}))
     print(f"{name}: {len(shares)} of {page['total']} shares")
