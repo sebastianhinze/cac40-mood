@@ -15,3 +15,5 @@ Follow-up looks: `src/cac40_mood/trading/lockup_checks.py`. Shorts, before costs
 |---|---|---|---|---|---|---|---|
 | July 2000 to October 2018 | 147 | 1981 | -0.678 | 2.955 | 1.093 | 4.816 | 0.002 |
 | November 2018 to 2024 | 181 | 2047 | 0.710 | 5.117 | 3.113 | 7.120 | 0.000 |
+
+![A three-week short by age of the share](figures/25_lockup_by_age.png)
