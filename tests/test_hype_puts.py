@@ -59,6 +59,7 @@ def test_cost_lies_between_the_expiries_around_four_weeks():
     assert hype_puts.four_week_cost(puts, 20.0) == pytest.approx(middle, abs=1e-6)
     no_buyers = puts.assign(bid=0.0)
     assert np.isnan(hype_puts.four_week_cost(no_buyers, 20.0))
+    assert hype_puts.four_week_cost(no_buyers, 20.0, any_market=True) == pytest.approx(middle)
 
 
 def test_old_trade_with_a_later_split():
@@ -95,6 +96,13 @@ def test_price_rule_finds_what_was_put_in():
     assert hype_puts.estimate(rule, cases).mean() == pytest.approx(cases["cost"].mean(), rel=0.02)
     twice = hype_puts.estimate(rule, cases, 2.0)
     assert np.allclose(twice, 2 * hype_puts.estimate(rule, cases))
+
+
+def test_groups_by_trading_before_the_jump():
+    now = np.log([50e6, 50e6, 50e6])
+    cases = pd.DataFrame({"log_dollars": now, "log_volume_ratio": np.log([100.0, 20.0, 5.0])})
+    groups = hype_puts.by_usual_trading(cases)
+    assert [part.index.tolist() for part in groups.values()] == [[0], [1], [2]]
 
 
 def test_verdict():

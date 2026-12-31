@@ -33,10 +33,15 @@ Rules, committed before any price was compared:
   model's picks of 2023 to 2026 in shares that have options today. CHEAP ENOUGH if the whole 95%
   range is above zero, TOO EXPENSIVE if the average is zero or less, otherwise UNCLEAR;
 - everything else in the report is detail and cannot change that verdict.
+
+The follow-up looks were added after the first result, because two things were wrong with it: the
+price rule gives impossible prices after the wildest jumps, and "has options today" may leave out
+shares that lost their options because they crashed. They do not change the verdict either.
 """
 
 from __future__ import annotations
 
+from datetime import date
 from math import log, sqrt
 from pathlib import Path
 
@@ -55,6 +60,12 @@ REPORT_PATH: Path = PROJECT_ROOT / "reports" / "16_hype_puts.md"
 RULE_FEATURES: tuple[str, ...] = ("log_usual_volatility", "log_run_up", "log_dollars")
 MAX_STRIKE_GAP: float = 0.15
 MIN_BID_SHARE: float = 0.5
+# Dollars traded a day before the jump. (name, from, up to)
+TRADING_GROUPS: tuple[tuple[str, float, float], ...] = (
+    ("below 1 million", 0, 1e6),
+    ("1 to 5 million", 1e6, 5e6),
+    ("above 5 million", 5e6, np.inf),
+)
 WILDEST: float = 20.0  # 2,000% a year, far above any real option
 
 
@@ -82,13 +93,14 @@ def swing_in_price(paid: float, price: float, strike: float, days: float) -> flo
     return low
 
 
-def four_week_cost(puts: pd.DataFrame, price: float) -> float:
+def four_week_cost(puts: pd.DataFrame, price: float, any_market: bool = False) -> float:
     """What a put exactly at the share price with exactly 28 days would cost, as a share of it.
 
     Real strikes and expiries never fit exactly. So each put is translated into the volatility it
     stands for, and the value for 28 days lies on the line between the expiries around it.
+    `any_market` also takes asking prices that nobody would come close to when buying it back.
     """
-    is_real = (puts["bid"] > 0) & (puts["bid"] >= MIN_BID_SHARE * puts["ask"])
+    is_real = (puts["bid"] > 0) & (puts["bid"] >= MIN_BID_SHARE * puts["ask"]) | any_market
     is_near = (puts["strike"] / price - 1).abs() <= MAX_STRIKE_GAP
     usable = puts[is_real & is_near]
     swings = [swing_in_price(put.ask, price, put.strike, put.days) for put in usable.itertuples()]
@@ -171,6 +183,17 @@ def estimate(rule: object, cases: pd.DataFrame, level: float = 1.0) -> pd.Series
     return level * np.exp(rule.predict(rule_input(cases)))
 
 
+def usual_dollars(cases: pd.DataFrame) -> pd.Series:
+    """Money traded a day before the jump. Known at the time, unlike "has options today"."""
+    return np.exp((cases["log_dollars"] - cases["log_volume_ratio"]).astype(float))
+
+
+def by_usual_trading(cases: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Small, middle and large shares, measured before the jump."""
+    dollars = usual_dollars(cases)
+    return {name: cases[(dollars > low) & (dollars <= high)] for name, low, high in TRADING_GROUPS}
+
+
 def verdict(row: dict[str, float]) -> str:
     """The rule from the top of this file."""
     if row["ci_low_pct"] > 0:
@@ -231,6 +254,37 @@ def today_table(today: pd.DataFrame, rule: object) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def follow_up_looks(
+    picks: pd.DataFrame, today: pd.DataFrame, rule: object, level: float, ceiling: float
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """No estimate above the highest real price, and groups that were known at the time."""
+
+    def capped(cases: pd.DataFrame) -> pd.Series:
+        return estimate(rule, cases, level).clip(upper=ceiling)
+
+    groups = {"picks that have options today": picks[picks["with_options"]]}
+    groups |= {
+        f"all picks usually traded {name} dollars a day": part
+        for name, part in by_usual_trading(picks).items()
+    }
+    past = [
+        profit_row(name, part, capped(part), part["put_pays"])
+        | {"have_options_today_pct": 100 * part["with_options"].mean()}
+        for name, part in groups.items()
+    ]
+    asked = today[today["asking_cost"].notna()]
+    now = [
+        {
+            "shares today, usually traded": f"{name} dollars a day",
+            "shares": len(part),
+            "asking_price_pct": 100 * part["asking_cost"].mean(),
+            "estimate_pct": 100 * capped(part).mean(),
+        }
+        for name, part in by_usual_trading(asked).items()
+    ]
+    return pd.DataFrame(past), pd.DataFrame(now)
+
+
 def report(cases: pd.DataFrame, old: pd.DataFrame, today: pd.DataFrame, asked_at: str) -> str:
     """The verdict first, then the details that cannot change it."""
     priced_old, priced_today = old[old["cost"].notna()], today[today["cost"].notna()]
@@ -259,6 +313,9 @@ def report(cases: pd.DataFrame, old: pd.DataFrame, today: pd.DataFrame, asked_at
     weights = pd.DataFrame({"weight": rule.params, "p_value": rule.pvalues}).drop("const")
     error = (np.exp(np.abs(rule.resid)) - 1).median()
     all_picks = late[late["picked"]]
+    ceiling = max(priced_old["cost"].max(), priced_today["cost"].max())
+    too_high = (estimate(rule, picks, level) > ceiling).mean()
+    past_looks, today_looks = follow_up_looks(all_picks, today, rule, level, ceiling)
     return "\n\n".join(
         [
             "# Are put options on hyped shares cheap enough?",
@@ -287,8 +344,27 @@ def report(cases: pd.DataFrame, old: pd.DataFrame, today: pd.DataFrame, asked_at
             "## Today's prices",
             f"Asked from {asked_at}.",
             markdown_table(today_table(today, rule)),
+            "## Follow-up looks (added after the first result)",
+            f"{100 * too_high:.0f}% of the estimates for the picks are higher than any real price "
+            f"I saw ({100 * ceiling:.1f}). The rule goes wrong after the wildest jumps. The tables "
+            "below use that price as a ceiling.",
+            'A share that crashed may have lost its options since, so "has options today" may '
+            "favour shares that held up. The last three rows use only what was known at the time, "
+            "and treat every pick as if it had options.",
+            markdown_table(past_looks),
+            "For the smallest shares the estimate is too low. Their asking prices today, with or "
+            "without a real market, against the estimate:",
+            markdown_table(today_looks),
         ]
     )
+
+
+def todays_cost(answer: dict[str, object], day: date, any_market: bool) -> float:
+    """The cost of a four-week put from one answer of Yahoo. Missing if the share has no puts."""
+    if not answer["rows"] or not answer["price"]:
+        return np.nan
+    puts = put_prices.one_per_expiry(answer["rows"], answer["price"], day)
+    return four_week_cost(puts, answer["price"], any_market)
 
 
 def load_today(study: pd.DataFrame) -> tuple[pd.DataFrame, str]:
@@ -297,15 +373,9 @@ def load_today(study: pd.DataFrame) -> tuple[pd.DataFrame, str]:
     answers = put_prices.load(max(put_prices.PUTS_DIR.glob("today_*.json")))
     asked_at = min(answer["asked_at"] for answer in answers.values())
     day = pd.Timestamp(asked_at).date()
-    costs = {
-        symbol: four_week_cost(
-            put_prices.one_per_expiry(answer["rows"], answer["price"], day), answer["price"]
-        )
-        for symbol, answer in answers.items()
-        if answer["rows"] and answer["price"]
-    }
     warm["has_puts"] = [bool(answers[symbol]["rows"]) for symbol in warm["symbol"]]
-    warm["cost"] = warm["symbol"].map(costs).astype(float)
+    for column, any_market in (("cost", False), ("asking_cost", True)):
+        warm[column] = [todays_cost(answers[symbol], day, any_market) for symbol in warm["symbol"]]
     return hype_final.pick(study, warm), asked_at
 
 
