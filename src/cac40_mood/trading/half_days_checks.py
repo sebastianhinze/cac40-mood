@@ -26,7 +26,7 @@ from cac40_mood.config import PROJECT_ROOT, RAW_DIR
 from cac40_mood.data.prices import load_raw_prices
 from cac40_mood.trading import half_days, quiet_days
 from cac40_mood.trading.backtest import markdown_table
-from cac40_mood.trading.half_days import MARKETS, MAX_MOVE, USUAL_DAYS, wide
+from cac40_mood.trading.half_days import MARKETS, MAX_MOVE, moves_of_most_traded, wide
 from cac40_mood.trading.screen import summary
 
 REPORT_PATH: Path = PROJECT_ROOT / "reports" / "19_half_days_checks.md"
@@ -37,11 +37,8 @@ def next_day(
 ) -> pd.DataFrame:
     """Next session, open to close: the fallers, the risers, and all shares that took part."""
     closes, opens = wide(shares, "close"), wide(shares, "open")
-    money = wide(shares.assign(money=shares["traded_close"] * shares["volume"]), "money")
-    usual = money.rolling(USUAL_DAYS, min_periods=USUAL_DAYS // 2).median().shift(1)
-    moves = closes.pct_change(fill_method=None)
-    takes_part = usual.rank(axis=1, ascending=False) <= pool
-    ranks = moves.where(takes_part & (moves.abs() <= MAX_MOVE)).rank(axis=1)
+    moves = moves_of_most_traded(shares, pool)
+    ranks = moves.rank(axis=1)
     later = (closes / opens - 1).shift(-1).clip(-MAX_MOVE, MAX_MOVE)
     if real_openings:
         later = later.where(~np.isclose(opens.shift(-1), closes, rtol=1e-6))
@@ -50,7 +47,7 @@ def next_day(
         {
             "fallers": later.where(ranks <= basket).mean(axis=1),
             "risers": later.where(risers).mean(axis=1),
-            "all": later.where(takes_part).mean(axis=1),
+            "all": later.where(moves.notna()).mean(axis=1),
         }
     )
     return table.assign(trade=(table["fallers"] - table["risers"]) / 2)

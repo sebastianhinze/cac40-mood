@@ -83,6 +83,9 @@ Effort = focused working days (rough). Each phase ends with: stop, ≤10-bullet 
   and sales of new shares (#91) do not help. The one final test on 2025 and 2026 came out at about zero after costs
   (`trading/hype_final.py`, #92, #93), because a few rockets eat the profit. Put options, which cannot lose more
   than their price, cost more than they paid out (`trading/hype_puts.py`, #94, #95). Waiting for my pick of what comes next.
-- Light trials: Thin ice (4 January 2027) and the election trade (9 April 2027, #84). No sign of life: translator's slip and
-  vanished sentences (#83).
+- **First idea that holds up: Thin ice on half-days** (`trading/half_days.py`, #98 to #100). The biggest moves of a day on
+  which the exchange closes early turn back the next day, in Stockholm, London, Amsterdam, New York and Paris. It is
+  small (0.35% before costs) and comes about 13 times a year. It does not work on other quiet days (#96, #97).
+- Trials with pretend money: half-days (4 and 7 January 2027, `trading/half_day_trial.py`) and the election trade
+  (9 April 2027, #84). No sign of life: translator's slip and vanished sentences (#83).
 - **Done when:** I have picked the ideas worth a proper test, or dropped them all.

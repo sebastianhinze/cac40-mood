@@ -130,6 +130,23 @@ def large_shares(market: Market) -> dict[str, str]:
             return {symbol: name for symbol, name in shares.items() if not symbol[0].isdigit()}
 
 
+def fetch(symbols: list[str], first_day: str) -> pd.DataFrame:
+    """Daily prices from Yahoo, some shares at a time."""
+    tables = []
+    for start in range(0, len(symbols), BATCH_SIZE):
+        batch = symbols[start : start + BATCH_SIZE]
+        raw = yf.download(
+            batch, start=first_day, auto_adjust=False, group_by="ticker", progress=False
+        )
+        tables += [
+            tidy_share(raw[symbol], symbol)
+            for symbol in batch
+            if symbol in raw.columns.get_level_values(0)
+        ]
+        time.sleep(PAUSE_SECONDS)
+    return pd.concat(tables, ignore_index=True)
+
+
 def download(name: str, market: Market) -> None:
     """Daily prices since 2000. What is already on disk is not asked for again."""
     HALF_DAYS_DIR.mkdir(parents=True, exist_ok=True)
@@ -140,19 +157,7 @@ def download(name: str, market: Market) -> None:
     if price_path.exists():
         return
     symbols = sorted(json.loads(list_path.read_text())["shares"])
-    tables = []
-    for start in range(0, len(symbols), BATCH_SIZE):
-        batch = symbols[start : start + BATCH_SIZE]
-        raw = yf.download(
-            batch, start=FIRST_DAY, auto_adjust=False, group_by="ticker", progress=False
-        )
-        tables += [
-            tidy_share(raw[symbol], symbol)
-            for symbol in batch
-            if symbol in raw.columns.get_level_values(0)
-        ]
-        time.sleep(PAUSE_SECONDS)
-    pd.concat(tables, ignore_index=True).to_parquet(price_path)
+    fetch(symbols, FIRST_DAY).to_parquet(price_path)
     print(f"{name}: {len(symbols)} shares")
 
 
@@ -175,21 +180,31 @@ def thinness(money: pd.DataFrame) -> pd.Series:
     return total / total.rolling(USUAL_DAYS).median().shift(1)
 
 
+def money_traded(shares: pd.DataFrame) -> pd.DataFrame:
+    """Closing price times number of shares, one row per session."""
+    return wide(shares.assign(money=shares["traded_close"] * shares["volume"]), "money")
+
+
+def moves_of_most_traded(shares: pd.DataFrame, number: int = MOST_TRADED) -> pd.DataFrame:
+    """The day's moves of the shares that were traded most in the 60 sessions BEFORE that day."""
+    usual = money_traded(shares).rolling(USUAL_DAYS, min_periods=USUAL_DAYS // 2).median().shift(1)
+    takes_part = usual.rank(axis=1, ascending=False) <= number
+    moves = wide(shares, "close").pct_change(fill_method=None)
+    return moves.where(takes_part & (moves.abs() <= MAX_MOVE))
+
+
 def trades(shares: pd.DataFrame) -> pd.DataFrame:
     """What the trade earned after every session, before costs, for both ways of trading."""
     closes, opens = wide(shares, "close"), wide(shares, "open")
-    money = wide(shares.assign(money=shares["traded_close"] * shares["volume"]), "money")
-    usual = money.rolling(USUAL_DAYS, min_periods=USUAL_DAYS // 2).median().shift(1)
-    takes_part = usual.rank(axis=1, ascending=False) <= MOST_TRADED
     moves = closes.pct_change(fill_method=None)
-    seen = moves.where(takes_part & (moves.abs() <= MAX_MOVE))
+    seen = moves_of_most_traded(shares)
     next_session = (closes / opens - 1).shift(-1).clip(-MAX_MOVE, MAX_MOVE)
     next_close = moves.shift(-1).clip(-MAX_MOVE, MAX_MOVE)
     return pd.DataFrame(
         {
             "next day, open to close": buy_low_sell_high(seen, next_session, buy_low=True),
             "close to close": buy_low_sell_high(seen, next_close, buy_low=True),
-            "thinness": thinness(money),
+            "thinness": thinness(money_traded(shares)),
         }
     )
 
