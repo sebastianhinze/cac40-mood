@@ -27,6 +27,7 @@ def test_calendars_match_published_dates():
 
 def test_short_day_moves_to_friday_when_the_eve_is_on_a_weekend():
     assert _in_year(world.last_weekdays(ALL_YEARS), 2022) == ["2022-12-23", "2022-12-30"]
+    assert _in_year(world.wellington(ALL_YEARS), 2011) == []
     assert _in_year(world.frankfurt(ALL_YEARS), 2018) == ["2018-12-28"]
 
 

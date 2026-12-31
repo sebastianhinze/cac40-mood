@@ -113,6 +113,11 @@ def last_weekdays(years: range) -> Days:
     }
 
 
+def wellington(years: range) -> Days:
+    """The exchange announced its first short days in October 2012."""
+    return last_weekdays(range(2012, years.stop))
+
+
 def frankfurt(years: range) -> Days:
     """31 December is always closed, so the year ends with a short session before it."""
     return {"last session": [last_weekday_before(pd.Timestamp(y, 12, 31)) for y in years]}
@@ -169,7 +174,7 @@ EXCHANGES: dict[str, Exchange] = {
     "Tel Aviv": Exchange("il", "TLV", tel_aviv),
     "Toronto": Exchange("ca", "TOR", toronto),
     "Sydney": Exchange("au", "ASX", last_weekdays),
-    "Wellington": Exchange("nz", "NZE", last_weekdays),
+    "Wellington": Exchange("nz", "NZE", wellington),
     "Hong Kong": Exchange("hk", "HKG", chinese_eves),
     "Singapore": Exchange("sg", "SES", chinese_eves),
     "Kuala Lumpur": Exchange("my", "KLS", kuala_lumpur),

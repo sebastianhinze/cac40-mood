@@ -286,3 +286,33 @@ files; no Loughran-McDonald word list. Done before the first push to GitHub.
 - It covers companies with their head office in France and a market value above EUR 1 billion. The
   [official list of 1 December 2026](https://bofip.impots.gouv.fr/bofip/9789-PGP.html/identifiant=BOI-ANNX-000467-20261216)
   names 34 of our 37 firms. Not on it: Eurofins, Euronext and STMicroelectronics.
+
+## 14. Days on which exchanges close early (checked 2026-12-31)
+
+Used by `trading/half_days.py` and `trading/half_days_world.py`. The rules below are the current ones. For early years they
+are an assumption, checked only against the money traded on those days.
+
+- **Stockholm** closes at 13:00 on 5 January, Maundy Thursday, 30 April and the days before Ascension Day and All Saints' Day
+  ([Nasdaq](https://www.nasdaq.com/european-market-activity/trading-hours)).
+- **Paris, Amsterdam, Brussels, Lisbon, Madrid, London, Dublin and Johannesburg** close early on 24 and 31 December,
+  **Frankfurt** on its last session of the year, **Oslo** on the Wednesday before Easter
+  ([Cboe Europe](https://www.cboe.com/en/about/hours/european-equities/)).
+- **New York** closes at 13:00 on the day after Thanksgiving, on 24 December and on 3 July (Monday to Thursday).
+  **Toronto** closes at 13:00 on 24 December ([TMX](https://tsx.com/en/news?id=1134)).
+- **Sydney** closes at 14:10 on the last business days before Christmas and New Year
+  ([ASX](https://www.asx.com.au/markets/market-resources/trading-hours-calendar/cash-market-trading-hours/trading-calendar.html)).
+  **Wellington** has done the same since 2012
+  ([NZX notice](https://mondovisione.com/media-and-resources/news/nzx-advises-shorter-market-hours-for-christmas-new-year-2012-20121029)).
+- **Hong Kong** trades only in the morning on the eves of Christmas, New Year and Lunar New Year
+  ([HKEX](https://www.hkex.com.hk/Services/Trading-hours-and-Severe-Weather-Arrangements/Trading-Hours/Securities-Market?sc_lang=en)).
+  **Singapore** does so on 24 and 31 December; the eve of Lunar New Year is an assumption.
+- **Kuala Lumpur** had half-days on the eves of Lunar New Year and Hari Raya Aidilfitri, from
+  [the end of 2010](https://www.thestar.com.my/business/business-news/2010/09/30/bursas-trading-will-only-close-half-day-on-eves-of-hari-raya-aidilfitri-and-chinese-new-year)
+  to [2023](https://www.thestar.com.my/business/business-news/2024/01/26/bursa-malaysia-resumes-full-day-trading-on-eve-of-cny-hari-raya-aidilfitri).
+- **Tokyo** traded only in the morning on the first and last session of the year until
+  [January 2009](https://mondovisione.com/news/tokyo-stock-exchange-sets-the-date-for-the-last-first-business-day-of-the-year-i-2011124).
+- **Istanbul** has half-days before both religious feasts and on 28 October
+  ([schedule of 2026](https://borsaistanbul.com/files/equity-market-2026-holiday-schedule.pdf)).
+- **Tel Aviv** has traded from Monday to Friday since 5 January 2026 and closes at 13:50 on Fridays instead of 17:35
+  ([Globes](https://en.globes.co.il/en/article-1001531000)).
+- **Mumbai** opens for about one hour on the evening of Diwali, which is otherwise a holiday.
