@@ -86,6 +86,7 @@ Effort = focused working days (rough). Each phase ends with: stop, ≤10-bullet 
 - **First idea that holds up: Thin ice on half-days** (`trading/half_days.py`, #98 to #100). The biggest moves of a day on
   which the exchange closes early turn back the next day, in Stockholm, London, Amsterdam, New York and Paris. It is
   small (0.35% before costs) and comes about 10 times a year, on 7 dates. It does not work on other quiet days (#96, #97).
+  In sixteen more countries it is there but too small to pay the costs, and Tel Aviv's short Fridays show nothing (#101, #102).
 - Trials with pretend money: half-days (4 and 7 January 2027, `trading/half_day_trial.py`) and the election trade
   (9 April 2027, #84). No sign of life: translator's slip and vanished sentences (#83).
 - **Done when:** I have picked the ideas worth a proper test, or dropped them all.

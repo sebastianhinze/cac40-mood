@@ -11,8 +11,10 @@ Rules, fixed on 31 December 2026 before the first trade (DECISIONS #100):
 - a round trip costs 0.20% of the money traded, as in the test;
 - the picks are committed before the opening, and every result is reported.
 
-Four or five trades cannot prove or disprove anything: a single one swings by about 0.7% either
-way, twice the average gain. The trial shows whether the routine works in real time.
+A few trades cannot prove or disprove anything: a single one swings by about 0.7% either way,
+twice the average gain. So the other exchanges of `half_days_world.py` run along without being
+part of the trial, which triples the number of cases. The trial shows whether the routine works in
+real time.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ from cac40_mood.trading.half_days import (
     moves_of_most_traded,
     real_sessions,
 )
+from cac40_mood.trading.half_days_world import WORLD_DIR
 
 TRIAL_DIR: Path = PROJECT_ROOT / "reports" / "half_day_trial"
 PER_SIDE: int = 5
@@ -50,7 +53,10 @@ def share_names(city: str) -> dict[str, str]:
     if city == "Paris":
         universe = load_universe()
         return dict(zip(universe["yahoo_ticker"], universe["name"], strict=True)) | FOREIGN_MEMBERS
-    return json.loads((HALF_DAYS_DIR / f"{city}.json").read_text())["shares"]
+    path = HALF_DAYS_DIR / f"{city}.json"
+    if not path.exists():
+        path = WORLD_DIR / f"{city}.json"
+    return json.loads(path.read_text())["shares"]
 
 
 def picks(shares: pd.DataFrame, half_day: pd.Timestamp) -> pd.DataFrame:
