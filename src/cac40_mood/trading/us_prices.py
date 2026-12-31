@@ -121,12 +121,11 @@ def share_list() -> list[str]:
     return sorted(json.loads(path.read_text()))
 
 
-def download(period: Period) -> int:
-    """All shares of the list, batch by batch, and the fund IWM. Returns the number of shares."""
-    symbols = share_list()
+def save_fund(period: Period) -> None:
+    """Prices of the small-company fund IWM, which every trade is compared with."""
     period.folder.mkdir(parents=True, exist_ok=True)
-    fund_path = period.folder / "IWM.csv"
-    if not fund_path.exists():
+    path = period.folder / "IWM.csv"
+    if not path.exists():
         yf.download(
             "IWM",
             start=period.first_day,
@@ -134,7 +133,13 @@ def download(period: Period) -> int:
             auto_adjust=False,
             progress=False,
             multi_level_index=False,
-        ).to_csv(fund_path)
+        ).to_csv(path)
+
+
+def download(period: Period) -> int:
+    """All shares of the list, batch by batch, and the fund IWM. Returns the number of shares."""
+    symbols = share_list()
+    save_fund(period)
     for start in range(0, len(symbols), BATCH_SIZE):
         path = period.folder / f"{start:05d}.parquet"
         if not path.exists():
