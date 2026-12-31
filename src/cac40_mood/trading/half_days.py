@@ -99,7 +99,7 @@ class Market(NamedTuple):
 
     region: str
     exchanges: tuple[str, ...]
-    min_value: float  # market value in the local currency
+    min_value: float  # market value in the currency of the price, which is pence in London
     half_days: Callable[[range], Days]
 
 
