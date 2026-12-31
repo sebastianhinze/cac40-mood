@@ -1,4 +1,4 @@
-"""Could the half-day result be a mistake or luck? Five looks at it.
+"""Could the half-day result be a mistake or luck? Six looks at it.
 
     uv run python -m cac40_mood.trading.half_days_checks
 
@@ -13,6 +13,11 @@ answers were. All of them are reported:
 4. Do other choices than 5 shares per side out of the 40 most traded give the same picture?
 5. All exchanges together, with Paris, where the idea came from. Half-days on the same date count
    as related. This is also split into early and late years, because patterns fade once known.
+Added later the same day, after the model of `half_days_model.py` had stumbled over it:
+6. Wrong openings: Yahoo's opening prices for London from 2003 to 2006, and for Frankfurt from 2000
+   to 2003, cannot be right. On normal days of those years, buying what had opened low the day
+   before and shorting what had opened high would have made about 1% a day, and nothing in all
+   other years. Is London's result still there without them?
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from cac40_mood.trading.half_days import MARKETS, MAX_MOVE, moves_of_most_traded
 from cac40_mood.trading.screen import summary
 
 REPORT_PATH: Path = PROJECT_ROOT / "reports" / "19_half_days_checks.md"
+WRONG_OPENINGS: dict[str, range] = {"London": range(2003, 2007), "Frankfurt": range(2000, 2004)}
 
 
 def next_day(
@@ -68,12 +74,18 @@ def row(exchange: str, look: str, earned: pd.Series) -> dict[str, object]:
 
 
 def exchange_rows(name: str, shares: pd.DataFrame, half: pd.DatetimeIndex) -> list[dict]:
-    """Questions 1 to 4 for one exchange."""
+    """Questions 1 to 4 and 6 for one exchange."""
     usual = next_day(shares)
     on_half_days = usual.loc[half]
     eves = last_full_days(usual.index, half)
     others = [(3, 40), (10, 40), (5, 20)]
+    corrected = []
+    if name in WRONG_OPENINGS:
+        wrong = WRONG_OPENINGS[name]
+        right = on_half_days.loc[~on_half_days.index.year.isin(wrong), "trade"]
+        corrected.append(row(name, f"without {wrong[0]} to {wrong[-1]}", right))
     return [
+        *corrected,
         row(name, "as tested", on_half_days["trade"]),
         row(name, "real openings only", next_day(shares, real_openings=True).loc[half, "trade"]),
         row(name, "last FULL day before a holiday", usual.loc[eves, "trade"]),

@@ -19,6 +19,9 @@ Rules, committed before the first fit:
 - half-days of all 22 exchanges. Training years are 2000 to 2016. The years 2017 to 2026 stay
   closed for the model until the one final test. Paris keeps its own closed period on top;
 - within the training years every year is predicted by a model that was fitted on the others;
+- one correction after the first fit: London 2003 to 2006 and Frankfurt 2000 to 2003 are left out,
+  because Yahoo's opening prices of those years cannot be right (`half_days_checks.py`). The first
+  fit without this correction is in the git history (commit of report 22);
 - the trade: buy every share whose predicted next session beats the average by more than the costs
   of 0.20%, and short every share that is predicted to trail by more than that. This limit follows
   from the costs and is not tuned. Every position gets the same amount;
@@ -52,6 +55,7 @@ from cac40_mood.trading.half_days import (
     real_sessions,
     wide,
 )
+from cac40_mood.trading.half_days_checks import WRONG_OPENINGS
 from cac40_mood.trading.screen import summary
 
 REPORT_PATH: Path = PROJECT_ROOT / "reports" / "22_half_days_model.md"
@@ -128,6 +132,7 @@ def all_cases() -> pd.DataFrame:
     for city, (shares, kinds) in calendars.items():
         dates = pd.DatetimeIndex(np.concatenate([*kinds.values()])).unique()
         half = dates.intersection(pd.DatetimeIndex(shares["date"].unique())).sort_values()
+        half = half[~half.year.isin(WRONG_OPENINGS.get(city, []))]
         tables[city] = cases(shares, half)
     return pd.concat(tables, names=["city"]).reset_index()
 

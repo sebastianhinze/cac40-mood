@@ -316,3 +316,12 @@ are an assumption, checked only against the money traded on those days.
 - **Tel Aviv** has traded from Monday to Friday since 5 January 2026 and closes at 13:50 on Fridays instead of 17:35
   ([Globes](https://en.globes.co.il/en/article-1001531000)).
 - **Mumbai** opens for about one hour on the evening of Diwali, which is otherwise a holiday.
+
+## 15. Wrong opening prices at Yahoo (found 2026-12-31)
+
+- **London 2003 to 2006 and Frankfurt 2000 to 2003:** the daily opening prices cannot be right. On normal days, buying the
+  shares that had opened low the day before and shorting those that had opened high would have made 0.6 to 1.3% a day. In all
+  other years and cities it is between -0.2 and +0.3%.
+- Since 2024, Yahoo's daily opening price equals the first hourly price in 91% of cases in London, 94% in Frankfurt and 99% in
+  Stockholm. New York has 58%, because the first hourly price there leaves out the opening auction.
+- So any trade that starts at the opening needs a look without those years. Closing prices are not affected.

@@ -34,3 +34,4 @@ the same trade on all other days of that exchange.
 | Brussels | all short days | 33 | 0.323 | 0.123 | 0.396 | 0.144 | 0.648 | 0.002 | 66.667 |
 | Lisbon | all short days | 30 | 0.001 | -0.199 | 0.232 | -0.041 | 0.504 | 0.096 | 53.333 |
 | Dublin | all short days | 32 | 0.137 | -0.063 | 0.278 | -0.059 | 0.616 | 0.106 | 59.375 |
+| Frankfurt | without 2000 to 2003 | 22 | 0.230 | 0.030 | 0.239 | -0.087 | 0.564 | 0.150 | 68.182 |

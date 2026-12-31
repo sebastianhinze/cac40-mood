@@ -7,19 +7,19 @@ on the other years. Rules: `src/cac40_mood/trading/half_days_model.py`.
 
 | part of the move | coefficient | p_value |
 |---|---|---|
-| gap | -0.129 | 0.000 |
-| day | -0.019 | 0.373 |
-| week | -0.014 | 0.357 |
-| gap x busy | 0.000 | 0.989 |
-| day x busy | -0.006 | 0.759 |
+| gap | -0.095 | 0.000 |
+| day | -0.029 | 0.154 |
+| week | -0.013 | 0.370 |
+| gap x busy | 0.010 | 0.636 |
+| day x busy | -0.016 | 0.364 |
 
 ## Result per position after costs, in percent
 
 | half-days | rule | dates | n | mean_pct | ci_low_pct | ci_high_pct | p_value |
 |---|---|---|---|---|---|---|---|
-| all exchanges | simple rule | 211 | 4522 | -0.064 | -0.135 | 0.008 | 0.081 |
-| all exchanges | model | 172 | 1285 | -0.072 | -0.266 | 0.121 | 0.463 |
-| first five cities | simple rule | 123 | 1720 | 0.108 | 0.001 | 0.215 | 0.048 |
-| first five cities | model | 91 | 366 | 0.309 | -0.056 | 0.673 | 0.097 |
-| the other seventeen | simple rule | 114 | 2802 | -0.169 | -0.267 | -0.071 | 0.001 |
-| the other seventeen | model | 102 | 919 | -0.224 | -0.448 | -0.001 | 0.049 |
+| all exchanges | simple rule | 211 | 4442 | -0.078 | -0.148 | -0.008 | 0.030 |
+| all exchanges | model | 155 | 830 | -0.176 | -0.409 | 0.057 | 0.140 |
+| first five cities | simple rule | 123 | 1680 | 0.110 | 0.001 | 0.220 | 0.048 |
+| first five cities | model | 75 | 240 | 0.266 | -0.150 | 0.682 | 0.210 |
+| the other seventeen | simple rule | 114 | 2762 | -0.192 | -0.286 | -0.099 | 0.000 |
+| the other seventeen | model | 97 | 590 | -0.355 | -0.615 | -0.095 | 0.007 |

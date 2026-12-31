@@ -29,6 +29,7 @@ The average of the year's half-days was above zero in 24 of 27 years.
 | Stockholm | 3 per side out of 40 | 117 | 0.465 | 0.295 | 0.635 | 0.000 | 70.940 |
 | Stockholm | 10 per side out of 40 | 117 | 0.238 | 0.144 | 0.332 | 0.000 | 70.085 |
 | Stockholm | 5 per side out of 20 | 116 | 0.200 | 0.095 | 0.305 | 0.000 | 68.966 |
+| London | without 2003 to 2006 | 33 | 0.337 | 0.109 | 0.566 | 0.004 | 72.727 |
 | London | as tested | 37 | 0.321 | 0.114 | 0.528 | 0.002 | 72.973 |
 | London | real openings only | 37 | 0.323 | 0.101 | 0.546 | 0.004 | 72.973 |
 | London | last FULL day before a holiday | 128 | 0.051 | -0.056 | 0.158 | 0.352 | 55.469 |

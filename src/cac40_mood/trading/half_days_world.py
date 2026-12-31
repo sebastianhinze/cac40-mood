@@ -58,7 +58,7 @@ from cac40_mood.trading.half_days import (
     real_sessions,
     thinness,
 )
-from cac40_mood.trading.half_days_checks import next_day
+from cac40_mood.trading.half_days_checks import WRONG_OPENINGS, next_day
 from cac40_mood.trading.screen import summary
 from cac40_mood.trading.wild_ideas import CHINESE_NEW_YEAR
 
@@ -311,6 +311,10 @@ def report(tables: dict[str, pd.DataFrame]) -> str:
         for label, part in parts.items()
     ]
     details += [row(name, "all short days", t["trade"], t["extra"]) for name, t in tables.items()]
+    # Added after the run: Yahoo's openings in those years cannot be right (`half_days_checks.py`).
+    right = tables["Frankfurt"]
+    right = right[~right.index.year.isin(WRONG_OPENINGS["Frankfurt"])]
+    details.append(row("Frankfurt", "without 2000 to 2003", right["trade"], right["extra"]))
     return "\n\n".join(
         [
             "# Thin ice on the short trading days of seventeen more exchanges",
