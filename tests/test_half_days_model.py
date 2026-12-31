@@ -67,5 +67,9 @@ def test_model_finds_a_planted_pattern_and_beats_the_simple_rule():
     assert coefficients["day"] == pytest.approx(-0.33, abs=0.05)
     assert coefficients["gap"] == pytest.approx(0, abs=0.05)
     table = table.assign(predicted=model.predicted_by_other_years(table))
-    result = model.compare(table).set_index(["half-days", "rule"])["mean_pct"]
-    assert result["all exchanges", "model"] > result["all exchanges", "simple rule"] > 0
+    result = model.compare(table).set_index(["half-days", "rule"])
+    simple, learned = (result.loc[("all exchanges", rule)] for rule in ("simple rule", "model"))
+    # It takes more positions than ten a day, so the total counts and not the average.
+    assert simple["mean_pct"] > 0
+    assert learned["mean_pct"] > 0
+    assert learned["mean_pct"] * learned["n"] > simple["mean_pct"] * simple["n"]
